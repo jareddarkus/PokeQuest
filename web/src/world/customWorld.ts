@@ -6,6 +6,7 @@ import { applyClip } from '../rom/mapModel'
 import type { BuiltWorld } from '../rom/chunkWorld'
 import { C, RADIUS, SIZE, T } from '../game/world'
 import { softPaths } from '../game/meadow'
+import { leanDirections, outline, type P2 } from './cliffs'
 import type { GameEvent, PokeGroup } from './events'
 
 /** How high one height step is (tiles). */
@@ -53,6 +54,8 @@ export interface CustomWorld {
 
 export const DEFAULT_TEXTURE = 'grass01ax'
 export const CLIFF_TEXTURE = 'yamagake01'
+/** the grassy lip along the top of the game's cliffs */
+export const LIP_TEXTURE = 'gake1_1'
 /** a tile painted with this picture is part of a path: it is drawn as ground with the game's soft sand path over it */
 export const PATH_TEXTURE = 'michi03a'
 /** the two worn colours at the edge of a path in each season */
@@ -158,7 +161,7 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
   const SEASONS = cw.seasons ? [0, 1, 2, 3] : [-1]
   const sOf = (x: number, z: number) => (cw.seasons ? seasonAt(x, z) : -1)
   /** a picture in the season of a place (-1 = no seasons) */
-  const pic = (season: number, name: string): THREE.DataTexture | null => (season >= 0 ? built.seasonTexture(season, name, name === DEFAULT_TEXTURE) : null) ?? texOf(name)
+  const pic = (season: number, name: string): THREE.DataTexture | null => (season >= 0 ? built.seasonTexture(season, name, true) : null) ?? texOf(name)
   const matFor = (t: THREE.Texture | null, fallback: number): THREE.MeshBasicMaterial => {
     const m = new THREE.MeshBasicMaterial({ map: t ?? undefined, color: t ? 0xffffff : fallback, side: THREE.DoubleSide, alphaTest: 0.4, transparent: true })
     applyClip(m, built.uniforms)
@@ -169,9 +172,26 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
 
   const byTex = new Map<string, Geo>() // (key: season : picture)
   const walls = geo(), banks = geo()
+  const lips = new Map<number, Geo>() // (per season)
   const tall: number[] = []
   const pathMask = new Uint8Array(SIZE * SIZE)
   const pathTiles: number[] = []
+  // the outline of the ground against the water: rounded corners (world/cliffs.ts)
+  const shape = outline((x, z) => cw.kind[z * SIZE + x] !== T.Water, (i) => cw.level[i])
+  /** the picture group of a land tile's top */
+  const topGroup = (i: number): Geo => {
+    let ti = cw.tile[i]
+    if (ti && cw.tex[ti - 1] === PATH_TEXTURE && cw.kind[i] === T.Grass) ti = 0 // (ground, with the path laid over it)
+    if (cw.kind[i] === T.Sand && cw.level[i] > 0) ti = 0 // (the edge of a high ground is grass with a rocky lip, not a beach)
+    const key = `${sOf(i % SIZE, (i / SIZE) | 0)}:${ti}`
+    return byTex.get(key) ?? byTex.set(key, geo()).get(key)!
+  }
+  /** a flat shape at height y, as a fan around `mid` (`closed`: the last point is joined to the first one) */
+  const fan = (g: Geo, poly: P2[], mid: P2, y: number, tx: number, tz: number, closed = true) => {
+    const v = g.pos.length / 3
+    for (const [px, pz] of [mid, ...poly]) { g.pos.push(px, y, pz); g.uv.push(px - tx, pz - tz) }
+    for (let k = 0; k < poly.length - (closed ? 0 : 1); k++) g.idx.push(v, v + 1 + k, v + 1 + ((k + 1) % poly.length))
+  }
   for (let z = 0; z < SIZE; z++) {
     for (let x = 0; x < SIZE; x++) {
       const i = z * SIZE + x
@@ -179,27 +199,50 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
       built.height[i] = topY(i)
       if (cw.kind[i] === T.Water || opts.only === 'objects') continue
       const y = topY(i)
-      let ti = cw.tile[i]
-      if (ti && cw.tex[ti - 1] === PATH_TEXTURE && cw.kind[i] === T.Grass) { pathMask[i] = 255; pathTiles.push(i); ti = 0 } // (ground, with the path laid over it)
-      const key = `${sOf(x, z)}:${ti}`
-      const g = byTex.get(key) ?? byTex.set(key, geo()).get(key)!
-      quad(g, [[x, y, z], [x + 1, y, z], [x + 1, y, z + 1], [x, y, z + 1]], [[0, 0], [1, 0], [1, 1], [0, 1]])
+      if (cw.tile[i] && cw.tex[cw.tile[i] - 1] === PATH_TEXTURE && cw.kind[i] === T.Grass) { pathMask[i] = 255; pathTiles.push(i) }
+      fan(topGroup(i), shape.top(i), [x + 0.5, z + 0.5], y, x, z)
       if (cw.kind[i] === T.Tall) tall.push(i)
-      // walls where the next tile is lower or is water
+      // a step down to LOWER GROUND (a world of the editor may have them): a straight wall
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + dx, nz = z + dz
-        const out = nx < 0 || nz < 0 || nx >= SIZE || nz >= SIZE
+        if (nx < 0 || nz < 0 || nx >= SIZE || nz >= SIZE) continue
         const ni = nz * SIZE + nx
-        const lowY = out ? built.waterY : topY(ni)
+        if (cw.kind[ni] === T.Water) continue
+        const lowY = topY(ni)
         if (lowY >= y - 0.01) continue
         const h = y - lowY
         const p: number[][] = dx === 1 ? [[x + 1, lowY, z + 1], [x + 1, lowY, z], [x + 1, y, z], [x + 1, y, z + 1]]
           : dx === -1 ? [[x, lowY, z], [x, lowY, z + 1], [x, y, z + 1], [x, y, z]]
           : dz === 1 ? [[x, lowY, z + 1], [x + 1, lowY, z + 1], [x + 1, y, z + 1], [x, y, z + 1]]
           : [[x + 1, lowY, z], [x, lowY, z], [x, y, z], [x + 1, y, z]]
-        for (const q of p) { q[0] -= dx * 0.002; q[2] -= dz * 0.002 } // (a hair inside its own tile: the shrinking circle cuts tile by tile, and a wall exactly on the line would be counted with the neighbour)
-        quad(!out && cw.kind[ni] === T.Water && h < 1 ? banks : walls, p, [[0, 0], [1, 0], [1, -h / 2], [0, -h / 2]].map(([u, v]) => [u, -v]))
+        for (const q of p) { q[0] -= dx * 0.002; q[2] -= dz * 0.002 } // (a hair inside its own tile: the shrinking circle cuts tile by tile)
+        quad(walls, p, [[0, h / 2], [1, h / 2], [1, 0], [0, 0]])
       }
+    }
+  }
+  if (opts.only !== 'objects') {
+    // the inner corners of the water, filled up with the ground next to them
+    for (const f of shape.fills) fan(topGroup(f.tile), f.poly.slice(1), f.poly[0], topY(f.tile), f.tile % SIZE, (f.tile / SIZE) | 0, false)
+    // the faces of the edges: rock that leans out a little; a high edge has the game's grassy lip along the top, a low one is a bank of sand
+    const lean = leanDirections(shape.edges)
+    for (const e of shape.edges) {
+      const y = topY(e.tile), h = y - built.waterY
+      const high = h > 1
+      const na = lean(e.a), nb = lean(e.b)
+      // the picture runs round the island: its place along the edge = the angle seen from the middle
+      const r = Math.max(8, Math.round(Math.hypot(e.a[0] - C, e.a[1] - C)))
+      const turn = (p: P2) => Math.atan2(p[1] - C, p[0] - C)
+      let ta = turn(e.a), tb = turn(e.b)
+      if (tb - ta > Math.PI) ta += Math.PI * 2; else if (ta - tb > Math.PI) tb += Math.PI * 2
+      const ua = ta * r, ub = tb * r
+      const face = (g: Geo, y0: number, out0: number, v0: number, y1: number, out1: number, v1: number) => quad(g,
+        [[e.a[0] + na[0] * out1, y1, e.a[1] + na[1] * out1], [e.b[0] + nb[0] * out1, y1, e.b[1] + nb[1] * out1], [e.b[0] + nb[0] * out0, y0, e.b[1] + nb[1] * out0], [e.a[0] + na[0] * out0, y0, e.a[1] + na[1] * out0]],
+        [[ua, v1], [ub, v1], [ub, v0], [ua, v0]])
+      if (!high) { face(banks, y, 0, 0, built.waterY - 0.05, 0.12, 0.5); continue }
+      face(walls, y - 0.3, 0.13, 0, built.waterY - 0.05, 0.55, (h - 0.25) / 2) // the rock
+      const s = sOf(e.tile % SIZE, (e.tile / SIZE) | 0)
+      const lip = lips.get(s) ?? lips.set(s, geo()).get(s)!
+      face(lip, y + 0.002, -0.02, 0, y - 0.34, 0.16, 1) // the lip
     }
   }
   if (opts.only !== 'objects') for (const [key, g] of byTex) { const [s, ti] = key.split(':').map(Number); mesh(toGeometry(g), matFor(pic(s, ti ? cw.tex[ti - 1] : DEFAULT_TEXTURE) ?? texOf(DEFAULT_TEXTURE), 0x59b84a)) }
@@ -207,6 +250,7 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
     const some = pathTiles.filter((i) => sOf(i % SIZE, (i / SIZE) | 0) === s)
     if (some.length) group.add(softPaths(built, pathMask, some, (i) => topY(i), PATH_RIMS[Math.max(0, s)]))
   }
+  if (opts.only !== 'objects') for (const [s, g] of lips) mesh(toGeometry(g), matFor((s >= 0 ? built.seasonTexture(s, LIP_TEXTURE, true) : null) ?? built.textureNamed(LIP_TEXTURE, true), 0x9a8a4a))
   if (walls.idx.length && opts.only !== 'objects') mesh(toGeometry(walls), matFor(texOf(CLIFF_TEXTURE), 0x8a6a3a))
   if (banks.idx.length && opts.only !== 'objects') mesh(toGeometry(banks), matFor(built.textureNamed('sea_jimen', true, (r, g, b) => r + g - 2 * b - Math.abs(r - 220) * 0.2), 0xe8d890))
 

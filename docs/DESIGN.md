@@ -615,3 +615,7 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 ## Round 54
 - In front of every gym and Center: a plain path square, 7 wide x 4 deep (`world/entrances.ts`, editor worlds; the real island already clears them). Trainers do not spawn or walk within ±8 / 9 deep of a door (`ENTRANCE_SIDE/DEPTH`), so nobody can see you there.
 - A wiped team now wakes up right in front of the Center door (no more moving away to a "hidden" spot; that is only used at the peak).
+
+## Round 55
+- Editor-world edges against water are shaped like the game's cliffs (`world/cliffs.ts`): corners of the tile steps rounded (curved chamfers; inner corners filled), rock face (`yamagake01`) leaning out, grassy lip (`gake1_1`, per season) on high edges, slanted sand bank on low ones. The sand tiles on top of high edges are drawn as grass. Walking stays tile by tile.
+- Gym placement in editor worlds checks each building's real size (`GYM_SIZES`): never over water or a step. Checked over 60 seeds (all rings still connected).

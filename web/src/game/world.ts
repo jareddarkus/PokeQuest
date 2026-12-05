@@ -3,7 +3,7 @@
 import { RULES, ringStartSecs, tournamentStart } from './rules'
 import { EXTRA_LEADERS, LEADERS } from '../data/leaders'
 import { hash2, mulberry32, pick } from './rng'
-import { GYM_LOOKS } from '../rom/buildings'
+import { GYM_LOOKS, GYM_SIZES } from '../rom/buildings'
 import type { PokeGroup } from '../world/events'
 
 export const T = {
@@ -299,10 +299,10 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
   // gyms: 4 per ring (rings 1-3) at the north, east, south and west, on the nearest free ground inside the ring
   const gyms: Gym[] = []
   /** a gym building (about 11 wide and 6 deep, north of its door) must stand on solid ground: not over the sea and not hanging over a cliff */
-  const footOk = (x: number, y: number): boolean => {
+  const footOk = (x: number, y: number, wide = 11, deep = 6): boolean => {
     let ok = 0, n = 0
     const h0 = opts.height ? opts.height[y * SIZE + x] : 0
-    for (let ty = y - 6; ty < y; ty++) for (let tx = x - 5; tx <= x + 5; tx++) {
+    for (let ty = y - deep; ty < y; ty++) for (let tx = x - (wide >> 1); tx <= x + (wide >> 1); tx++) {
       n++
       if (opts.custom && inBounds(tx, ty) && (tiles[ty * SIZE + tx] === T.Tree || tiles[ty * SIZE + tx] === T.Water)) return false // (a world of the editor: a gym never stands in trees or water)
       if (!inBounds(tx, ty) || tiles[ty * SIZE + tx] === T.Water) continue
@@ -327,13 +327,13 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
     return 'Leader'
   }
   /** a free place for a building near the compass point (dx, dy) of a ring, with solid ground under it */
-  const buildingSpot = (ring: number, dx: number, dy: number): { x: number; y: number } | null => {
+  const buildingSpot = (ring: number, dx: number, dy: number, size: [number, number] = [11, 6]): { x: number; y: number } | null => {
     for (const strict of [true, false]) { // (no solid ground found: the nearest walkable tile)
       for (let r = RING_INNER[ring - 1] + 4; r < RING_INNER[ring - 1] + 14; r++) {
         for (const off of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
           const x = Math.round(C + dx * r - 0.5 + (dy !== 0 ? off : 0))
           const y = Math.round(C + dy * r - 0.5 + (dx !== 0 ? off : 0))
-          if (inBounds(x, y) && walkable(x, y) && (!strict || (walkable(x, y + 1) && footOk(x, y)))) return { x, y }
+          if (inBounds(x, y) && walkable(x, y) && (!strict || (walkable(x, y + 1) && (opts.custom ? footOk(x, y, size[0], size[1]) : footOk(x, y))))) return { x, y }
         }
       }
     }
@@ -341,7 +341,7 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
   }
   for (let ring = 1; ring <= 3; ring++) {
     for (const [side, dy] of [['N', -1], ['S', 1]] as const) {
-      const spot = buildingSpot(ring, 0, dy)
+      const spot = buildingSpot(ring, 0, dy, GYM_SIZES[ringLooks[ring - 1]])
       if (!spot) continue
       tiles[spot.y * SIZE + spot.x] = T.GymDoor
       const type = ringTypes[ring - 1]
@@ -350,7 +350,7 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
     // the Pokémon Centers heal your team, and one of them is where you wake up when your whole team has fainted in that ring
     for (const [side, dx] of [['E', 1], ['W', -1]] as const) {
       if (RULES.centersOn <= 0) break
-      const spot = buildingSpot(ring, dx, 0)
+      const spot = buildingSpot(ring, dx, 0, [9, 7])
       if (!spot) continue
       tiles[spot.y * SIZE + spot.x] = T.GymDoor
       gyms.push({ id: `c${ring}${side}`, ring, side, x: spot.x, y: spot.y, doorX: spot.x, doorY: spot.y, type: 'Normal', leader: 'Enfermera Joy', center: true })
