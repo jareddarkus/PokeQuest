@@ -51,7 +51,7 @@ Ring island battle royale: rings 1–3 collapse every 5 min (editable) → peak:
 - Never tested with two real accounts: announcements, tournament, spectating, name colours. Made by eye, not ROM: `HOVERERS` (`ui/AnimSprite.tsx`), `OW_TO_CLASS` (`data/trainerClasses.ts`); Spanish burn/poison damage sentences are from memory. Open: floating houses/unwalkable spots/walkable rocks, trade hardening, long-grass effect, real phone testing.
 - Supabase advisors (2026-11-27): 5 SECURITY DEFINER RPCs callable by `authenticated` (add_friend, claim_world_admin, my_friends, remove_friend, user_id_of — probably intended, review), leaked-password protection off, `app_secrets` has RLS but no policy (intended lock-down).
 
-- Dev test gotchas: `fetchSlot`/`getActive` give up after 6 s and silently load the normal island (check `__pqWorld.world.custom`); `touch` edited files before a ROM re-import (stale modules); a re-import in the hidden Browser pane takes ~20 min.
+- Dev test gotchas: a match never falls back to another map: `world/answer.ts` waits 30 s per download, then `PlayScreen` shows "Try again" (the editor's `fetchSlot`/`getActive` still give up after 6 s); `touch` edited files before a ROM re-import (stale modules); a re-import in the hidden Browser pane takes ~20 min.
 
 ## 6. Keep this skill alive
 When you learn something durable (a gotcha, a verified fact, a decision), add it here in one line. Keep this file short.

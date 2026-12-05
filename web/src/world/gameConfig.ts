@@ -3,21 +3,24 @@
 import { supabase } from '../supabase'
 import { applyRules, DEFAULT_RULES, type Rules } from '../game/rules'
 import { currentUserId } from './publish'
+import { answer } from './answer'
 
 const ID = 'config'
 
-/** The saved settings (only the numbers that make sense), or null when the owner never saved any (or the page is offline). Never waits longer than a few seconds. */
+/** The saved settings (only the numbers that make sense), or null when the owner never saved any. Throws when the server does not answer (used when a match loads). */
+export async function loadGameConfig(): Promise<Partial<Rules> | null> {
+  const row = await answer(supabase.from('worlds').select('data').eq('id', ID).maybeSingle())
+  const text = (row as { data?: string } | null)?.data
+  if (!text) return null
+  const raw = JSON.parse(text) as Record<string, unknown>
+  const out: Partial<Rules> = {}
+  for (const k of Object.keys(DEFAULT_RULES) as Array<keyof Rules>) { const v = Number(raw[k]); if (raw[k] !== undefined && Number.isFinite(v) && v >= 0) out[k] = v }
+  return out
+}
+
+/** The same for the menus and the lobby: null also when the page is offline, and never waits longer than a few seconds. */
 export async function fetchGameConfig(): Promise<Partial<Rules> | null> {
-  try {
-    const q = supabase.from('worlds').select('data').eq('id', ID).maybeSingle()
-    const res = await Promise.race([q, new Promise<null>((r) => setTimeout(() => r(null), 5000))])
-    const text = (res as { data?: { data?: string } | null } | null)?.data?.data
-    if (!text) return null
-    const raw = JSON.parse(text) as Record<string, unknown>
-    const out: Partial<Rules> = {}
-    for (const k of Object.keys(DEFAULT_RULES) as Array<keyof Rules>) { const v = Number(raw[k]); if (raw[k] !== undefined && Number.isFinite(v) && v >= 0) out[k] = v }
-    return out
-  } catch { return null }
+  try { return await Promise.race([loadGameConfig(), new Promise<null>((r) => setTimeout(() => r(null), 5000))]) } catch { return null }
 }
 
 /** When the settings were last saved (null: never). */

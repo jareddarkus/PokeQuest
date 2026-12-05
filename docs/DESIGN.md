@@ -627,3 +627,6 @@ Shores at sea level and paths of editor worlds are drawn with the game's road pi
 - Seasons: along the two border lines the season pictures are mixed over a band of ~14 tiles with a wavy edge (`world/seasonBlend.ts`): ground, sand + edge strip, cliff lip, tall grass, pines. One material per picture instead of one per season.
 - Coasts: the points of the tile outline are evened out (max 0.45 tile, `world/cliffs.ts` `evenedPoints`), so staircases become diagonals / curves; the foam follows a distance picture of that drawn coast (`coastField` → `built.coast` → `game/shore.ts`). Near the shrinking water it still follows tile by tile. Walking unchanged.
 - Summit (`world/peak.ts`, only when the middle is stone): Victory Road gate temple (north), two badge walls (west/east), golden fountain with lamps (middle), two bells (south), floor rings and avenues. Added at draw time, not saved in the world. New building packs + floor pictures → ROM store VERSION 53.
+
+## Round 58 — never another map by accident
+A match used to load the normal island when the server took more than 6 s, so friends could end up on different maps. Now the published world and the saved rules are downloaded first, with 30 s per request (`world/answer.ts`); if that fails, a "Try again / Back" screen appears. Menus and lobby keep the short, silent read.

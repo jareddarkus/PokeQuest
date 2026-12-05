@@ -23,7 +23,7 @@ import { addGrassOnly, setNoGrass } from '../rom/mapModel'
 import { addExtraGrass, buildMeadowVisuals, carveCenterPaths, clearPeakGrass, prepareMeadow } from '../game/meadow'
 import { buildCustomVisuals, type CustomWorld } from '../world/customWorld'
 import { fetchPublishedWorld } from '../world/publish'
-import { fetchGameConfig } from '../world/gameConfig'
+import { loadGameConfig } from '../world/gameConfig'
 import { applyCustomEvents } from '../world/applyEvents'
 import { clearEntrances } from '../world/entrances'
 import { applyRules, RULES, ringStartSecs, tournamentStart, type Rules } from '../game/rules'
@@ -974,7 +974,8 @@ export type { Dir }
 const fmtClock = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
 
 export default function PlayScreen(props: Props) {
-  const [loaded, setLoaded] = useState<{ world: World; built: BuiltWorld } | 'missing' | null>(null)
+  const [loaded, setLoaded] = useState<{ world: World; built: BuiltWorld } | 'missing' | 'offline' | null>(null)
+  const [attempt, setAttempt] = useState(0) // (the "Try again" button of a failed download)
   const [prog, setProg] = useState<Progress>({ text: 'Reading the map pieces from your game file…', frac: 0, step: 1, steps: 5 })
   useEffect(() => {
     let live = true
@@ -984,6 +985,17 @@ export default function PlayScreen(props: Props) {
       const data = await loadWorldData()
       if (!live) return
       if (!data) { setLoaded('missing'); return }
+      // first the downloads: the world the owner published and the saved rules (everybody must play the same ones, so there is no going on without them)
+      setProg({ text: 'Downloading the map…', frac: 0.1, step: 1, steps: 5 })
+      let published: CustomWorld | null, saved: Partial<Rules> | null
+      try {
+        // (a world being tested from the editor needs no download; in a real match everybody uses the rules the match was created with)
+        ;[published, saved] = await Promise.all([props.custom ?? fetchPublishedWorld(), props.royale?.rules ?? loadGameConfig()])
+      } catch {
+        if (live) setLoaded('offline')
+        return
+      }
+      if (!live) return
       const n = data.chunks.length
       setProg({ text: 'Reading the map pieces from your game file…', frac: 0.2, step: 1, steps: 5, done: n, total: n, unit: 'map pieces' })
       await pause()
@@ -995,12 +1007,9 @@ export default function PlayScreen(props: Props) {
       const seed = props.royale ? props.royale.seed : Math.floor(Math.random() * 1e9)
       setProg({ text: 'Making the meadow, paths and forests…', frac: 0.65, step: 3, steps: 5, done: 0, total: 1, unit: 'step' })
       await pause()
-      // the world the owner published (everybody plays the same one) unless a world is being tested from the editor
-      const custom = props.custom ?? (await fetchPublishedWorld())
-      if (!live) return
-      // the rules: an old world's own rules (weakest), then the owner's saved settings. In a real match everybody uses the settings the match was created with.
-      applyRules(custom?.rules, props.royale ? props.royale.rules ?? (await fetchGameConfig()) : await fetchGameConfig())
-      if (!live) return
+      const custom = published
+      // the rules: an old world's own rules (weakest), then the owner's saved settings
+      applyRules(custom?.rules, saved)
       let world: World
       NEVER_CARVE.mask = null
       if (custom) { // a world from the editor: its own ground, heights and models replace the real map
@@ -1039,7 +1048,8 @@ export default function PlayScreen(props: Props) {
       setLoaded({ built, world })
     })()
     return () => { live = false }
-  }, [])
+  }, [attempt])
+  if (loaded === 'offline') return <div className="fullscreen center menu-bg"><div className="panel card"><p>The map could not be downloaded. Check your connection and try again.</p><button onClick={() => { setLoaded(null); setAttempt((a) => a + 1) }}>Try again</button><button onClick={props.onExit}>Back</button></div></div>
   if (loaded === null) return <div className="fullscreen center menu-bg"><div className="panel card"><p className="sub">Building the island from your game file…</p><ProgressBar p={prog} /></div></div>
   if (loaded === 'missing') return <div className="fullscreen center menu-bg"><div className="panel card"><p>The map pieces are missing. Please import your game file again (clear this site's data, then reload).</p><button onClick={props.onExit}>Back</button></div></div>
   return <PlayInner {...props} world={loaded.world} built={loaded.built} />

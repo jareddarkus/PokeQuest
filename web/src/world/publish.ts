@@ -1,14 +1,23 @@
 // The published world: one row in the online table `worlds` that everybody can read and only the owner (a row in `world_admins`) can change.
 import { supabase } from '../supabase'
-import type { CustomWorld } from './customWorld'
-import { fetchSlot, getActive } from './slots'
+import { decodeWorld, type CustomWorld } from './customWorld'
+import { getActive } from './slots'
+import { answer } from './answer'
 
-/** The world the next matches are played on (the slot the owner chose as active), or null = the normal island. Never waits longer than a few seconds. */
+/**
+ * The world the next matches are played on (the slot the owner chose as active), or null = the owner chose the normal island.
+ * Throws when the server does not answer: a slow connection must never put a player on another map than the others.
+ */
 export async function fetchPublishedWorld(): Promise<CustomWorld | null> {
-  try {
-    const a = await getActive()
-    return a === 'default' ? null : await fetchSlot(a)
-  } catch { return null }
+  const active = await answer(supabase.from('worlds').select('name').eq('id', 'active').maybeSingle())
+  const slot = (active as { name?: string } | null)?.name
+  if (slot !== 'slot1' && slot !== 'slot2' && slot !== 'slot3') return null
+  const row = await answer(supabase.from('worlds').select('data').eq('id', slot).maybeSingle())
+  const text = (row as { data?: string } | null)?.data
+  if (!text) return null // (nothing saved in the chosen slot)
+  const world = decodeWorld(text)
+  if (!world) throw new Error('The published world cannot be read.')
+  return world
 }
 
 export async function publishedInfo(): Promise<{ name: string; at: string } | null> {
