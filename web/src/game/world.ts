@@ -3,6 +3,7 @@
 import { RULES, ringStartSecs, tournamentStart } from './rules'
 import { EXTRA_LEADERS, LEADERS } from '../data/leaders'
 import { hash2, mulberry32, pick } from './rng'
+import { GYM_LOOKS } from '../rom/buildings'
 import type { PokeGroup } from '../world/events'
 
 export const T = {
@@ -52,6 +53,8 @@ export interface Gym {
   leader: string
   /** a Pokémon Center (heals your team; you wake up here when all your Pokémon have fainted) instead of a gym */
   center?: boolean
+  /** which of the game's gym buildings it is (both gyms of a ring share one, every ring has another) */
+  look?: number
   /** made in the editor: its own lines / group, no building is drawn for it */
   custom?: { lines: string[]; group: number; tx: number; ty: number }
 }
@@ -306,6 +309,8 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
   // for each ring, the same for everybody of the match): both of its gyms are of that type.
   const ringTypes: PType[] = []
   while (ringTypes.length < 3) { const t = pick(rng, TYPES as unknown as PType[]); if (!ringTypes.includes(t)) ringTypes.push(t) }
+  const families = GYM_LOOKS.map((f) => f)
+  const ringLooks = [0, 1, 2].map(() => pick(rng, families.splice(Math.floor(rng() * families.length), 1)[0])) // (three different kinds of building)
   const usedLeaders = new Set<string>()
   /** a leader of the type that has no gym yet: the Unova ones first, then real leaders of other games */
   const leaderOf = (type: PType): string => {
@@ -334,7 +339,7 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
       if (!spot) continue
       tiles[spot.y * SIZE + spot.x] = T.GymDoor
       const type = ringTypes[ring - 1]
-      gyms.push({ id: `g${ring}${side}`, ring, side, x: spot.x, y: spot.y, doorX: spot.x, doorY: spot.y, type, leader: leaderOf(type) })
+      gyms.push({ id: `g${ring}${side}`, ring, side, x: spot.x, y: spot.y, doorX: spot.x, doorY: spot.y, type, leader: leaderOf(type), look: ringLooks[ring - 1] })
     }
     // the Pokémon Centers heal your team, and one of them is where you wake up when your whole team has fainted in that ring
     for (const [side, dx] of [['E', 1], ['W', -1]] as const) {

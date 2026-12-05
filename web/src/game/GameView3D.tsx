@@ -115,7 +115,7 @@ function makeShadow(scene: THREE.Scene, size = 1): THREE.Mesh {
     shadowLoading = true
     void loadShadowPicture().then((c) => { if (c) { shadowTex.image = c; shadowTex.needsUpdate = true } })
   }
-  const m = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ map: shadowTex, alphaTest: 0.5, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))
+  const m = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ map: shadowTex, alphaTest: 0.05 /* (must stay below the opacity, or nothing is drawn) */, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))
   m.scale.set(size, 1, size)
   m.renderOrder = 1
   scene.add(m)
@@ -272,10 +272,9 @@ export default function GameView3D(props: Props) {
     const sameGround = (nx: number, ny: number): boolean => ringAt(nx, ny) === ringAt(Math.round(me.x), Math.round(me.y)) && Math.abs(heightAt(nx + 0.5, ny + 0.5) - heightAt(me.x + 0.5, me.y + 0.5)) < 0.7
 
     // gyms: the real gym buildings of the game (a sign at the entrance if the building is not available)
-    let gymNo = 0
     const gymParts: Array<{ x: number; y: number; things: THREE.Object3D[] }> = [] // (a gym goes into the sea together with its ring: building and sign disappear)
     world.gyms.forEach((g) => {
-      const spec = g.center ? CENTER_MODEL : GYM_MODELS[gymNo++ % GYM_MODELS.length]
+      const spec = g.center ? CENTER_MODEL : GYM_MODELS[(g.look ?? 0) % GYM_MODELS.length]
       const b = g.custom ? null : built.makeBuilding(spec.pack, spec.model) // (a gym made in the editor has the building the owner placed)
       const gy = heightAt(g.x + 0.5, g.y + 0.5)
       if (b) {

@@ -601,3 +601,7 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 - NOTHING is recovered after a battle (only a just-caught Pokémon joins at full health). HP, PP and now STATUS (`Mon.status`) carry over; Centers (or healing tiles) restore all. A wiped team wakes up, healed, at the nearer Center of its ring. The full heal before player duels is still the owner's rule `duelHeal`.
 - Pickup message shows only item pictures. No items at the peak. Owner config: `centersOn` = 1.
 - Flat world: rings raised 2 height steps each (cliffs down into the water channels), ring road + 4 spokes per ring (`michi03a` tiles drawn as soft paths), cobblestone peak with a rocky rim, FOUR SEASONS by quarter (`seasons: true`: NE spring, SE summer, SW autumn, NW snowy winter), from the game's own seasonal map pictures. ROM store VERSION 52 (friends pick the game file again once).
+
+## Round 52
+- Shadows were invisible everywhere: character shadows had opacity 0.4 under an alphaTest of 0.5 (all pixels discarded); building shadow pieces (`h_kage`, `shadow`; alpha 32-96/255) were cut by the 0.4 alphaTest in `mapModel.ts`. Both fixed - keep alphaTest below the opacity.
+- Gym buildings: both gyms of a ring use the same building (`Gym.look`), every ring a clearly different one (`GYM_LOOKS` in `rom/buildings.ts`; the tiny c13 hut is no longer used).

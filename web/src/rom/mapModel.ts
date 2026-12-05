@@ -118,11 +118,14 @@ export function buildModelObject(model: Model, tex: NonNullable<ReturnType<typeo
       map.userData.texName = m!.texture // (so that our own pictures of the same name - the shore, the sea - can move with the same animation)
       animatedTextures.push({ tex: map, anim })
     }
+    // the shadows of buildings and rocks are very see-through pictures: the cut-off for holes in a picture must not throw them away
+    const shade = /kage|shadow/i.test(m?.texture ?? '')
     const mat = new THREE.MeshBasicMaterial({
       map: map ?? undefined, vertexColors: true, transparent: transparent || (m?.alpha ?? 1) < 1, alphaTest: transparent ? 0.4 : 0,
       opacity: m && m.alpha < 1 ? Math.max(0.35, m.alpha) : 1, side: m?.cullBack === false ? THREE.DoubleSide : THREE.FrontSide,
       color: map ? 0xffffff : 0x999999,
     })
+    if (shade) { mat.transparent = true; mat.alphaTest = 0.02; mat.depthWrite = false; mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2; mat.userData.shade = true }
     mat.name = `${m?.name ?? '?'}|${m?.texture ?? '-'}|${m?.palette ?? '-'}|a${m?.alpha ?? 1}`
     const grassPic = decorKind(m?.texture) // (0 ground, 1 grass, 2 other scenery)
     if (clip) {
@@ -166,6 +169,7 @@ export function buildModelObject(model: Model, tex: NonNullable<ReturnType<typeo
     g.setAttribute('color', new THREE.BufferAttribute(col, 3))
     const mesh3 = new THREE.Mesh(g, materialFor(mesh.material))
     mesh3.frustumCulled = false
+    if ((mesh3.material as THREE.Material).userData.shade) mesh3.renderOrder = 1 // (after the ground it lies on)
     group.add(mesh3)
   }
   return group

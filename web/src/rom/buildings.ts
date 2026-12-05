@@ -81,3 +81,6 @@ export const GYM_MODELS: Array<{ pack: number; model: number }> = [
   { pack: 12, model: 53 }, // c8_gym_03
   { pack: 12, model: 55 }, // c8_gym_04
 ]
+
+/** The gym buildings that look clearly different from each other (numbers in GYM_MODELS; the four c8 ones look alike; the c13 one is only a tiny hut). A match gives every ring another one. */
+export const GYM_LOOKS: number[][] = [[0], [1], [2, 3, 7, 8], [4], [6]]
