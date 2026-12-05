@@ -619,3 +619,6 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 ## Round 55
 - Editor-world edges against water are shaped like the game's cliffs (`world/cliffs.ts`): corners of the tile steps rounded (curved chamfers; inner corners filled), rock face (`yamagake01`) leaning out, grassy lip (`gake1_1`, per season) on high edges, slanted sand bank on low ones. The sand tiles on top of high edges are drawn as grass. Walking stays tile by tile.
 - Gym placement in editor worlds checks each building's real size (`GYM_SIZES`): never over water or a step. Checked over 60 seeds (all rings still connected).
+
+## Round 56 — the game's own sand-to-grass edge
+Shores at sea level and paths of editor worlds are drawn with the game's road pictures: `michi01b` inside and the strip `michi01a` (grass tufts on one side, sand on the other, one per season) along a smoothed edge (`world/sandEdges.ts`: blurred tile mask -> distance picture, 4 samples per tile; shader picks the row of the strip by distance). Only the drawing changes. `softPaths` is now used by the meadow world only. No ROM version bump (the pictures were already in the season files).
