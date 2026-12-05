@@ -148,6 +148,8 @@ const DICT: Record<string, string> = {
   'Choose your starter': 'Elige a tu inicial', 'Search by name or number': 'Buscar por nombre o número', 'Type a message…': 'Escribe un mensaje…',
 }
 const PATTERNS: Array<[RegExp, string | ((...m: string[]) => string)]> = [
+  [/^(.+) can't battle right now\.$/, '$1 no puede combatir ahora mismo.'], [/^You left the friendly battle\.$/, 'Has dejado el combate amistoso.'], [/^(.+) left the friendly battle\.$/, '$1 ha dejado el combate amistoso.'], [/^Friendly battle request sent to (.+)…$/, 'Petición de combate amistoso enviada a $1…'], [/^You can't start a friendly battle right now\.$/, 'Ahora mismo no puedes empezar un combate amistoso.'],
+  [/^Friendly battle: you beat (.+)!$/, 'Combate amistoso: ¡has ganado a $1!'], [/^Friendly battle: (.+) won\.$/, 'Combate amistoso: ha ganado $1.'], [/^The friendly battle is over\.$/, 'El combate amistoso ha terminado.'],
   [/^You used an? (.+)!$/, '¡Has usado $1!'], [/^There's no running from a Trainer battle!$/, '¡No puedes huir de un combate contra un Entrenador!'], [/^There are no other Pokémon that can fight!$/, '¡No hay más Pokémon que puedan luchar!'],
   [/^(.+) can't be switched out!$/, '¡$1 no puede ser retirado del combate!'], [/^(.+) has no energy left to battle!$/, '¡$1 no tiene energía para luchar!'], [/^(.+) is already in battle!$/, '¡$1 ya está en combate!'],
   [/^(.+), come back!$/, '¡$1, vuelve!'], [/^Wild (.+) fled!$/, '¡El $1 salvaje ha huido!'], [/^(.+) is about to send out (.+)\. Will you switch\?$/, '$1 va a sacar a $2. ¿Quieres cambiar de Pokémon?'],

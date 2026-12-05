@@ -66,6 +66,8 @@ interface Props {
   /** how fast the message text is typed */
   textSpeed?: 'slow' | 'normal' | 'fast' | 'instant'
   onEnd: (outcome: BattleOutcome, trainer: Trainer) => void
+  /** a friendly battle: it can be left at any time */
+  onLeave?: () => void
 }
 
 export interface Side { uid: string; species: string; level: number; hp: number; maxHp: number; shiny: boolean; fainted: boolean; status?: string }
@@ -305,7 +307,7 @@ const SAFARI = typeof navigator !== 'undefined' && (/^((?!chrome|android|crios|f
 let sharedSpl: SplFx | null = null
 const getSpl = (): SplFx => (sharedSpl ??= new SplFx())
 
-export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed, foeClass, pvp, spectate, stream, playerGirl, playerSprite, textSpeed = 'normal', onEnd }: Props) {
+export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed, foeClass, pvp, spectate, stream, playerGirl, playerSprite, textSpeed = 'normal', onEnd, onLeave }: Props) {
   const lang = useLang()
   // the battle always looks classic (the game's own HP boxes, command and move screens), whatever the theme is; the theme comes back when the battle ends
   useEffect(() => { const prev = getTheme(); setTheme('classic'); return () => setTheme(prev) }, [])
@@ -1220,6 +1222,7 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
       )}
       </div>
       {!transDone && <BattleTransition onBlack={() => { sceneRef.current?.prepareSlide(); setShowScene(true) }} onFade={() => { /* the platforms slide in from the sides (yours from the left, the opponent's from the right) */ sceneRef.current?.slideIn(); setIntroOn(true); window.setTimeout(() => introResolve.current(), 1450) }} onDone={() => setTransDone(true)} />}
+      {onLeave && <button className="spec-leave fr-leave" data-nonav onClick={onLeave}>{lang === 'es' ? 'Dejar el combate amistoso' : 'Leave friendly battle'}</button>}
       {spectate && <button className="spec-leave" onClick={() => onEnd('ran', trainer)}>Stop watching · {spectate.who}</button>}
       {lvWin && layout && (
         <div className="lvwin" style={{ left: layout.frame.l + layout.frame.w * 0.55, top: layout.frame.t + layout.frame.h * 0.06, width: layout.frame.w * 0.43, padding: Kd * 3 }}>

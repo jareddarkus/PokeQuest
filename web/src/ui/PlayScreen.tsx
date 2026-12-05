@@ -64,7 +64,7 @@ interface Props {
   custom?: CustomWorld | null
 }
 
-interface ActiveBattle { id?: number; kind: BattleKind; foe: Mon[]; name?: string; onWin?: () => void; npcId?: string; pvp?: PvpLink; foeSeed?: string; foeClass?: number; spectate?: { who: string; girl: boolean; mine: Mon[]; listen: (cb: (evs: BattleEvent[]) => void) => () => void } }
+interface ActiveBattle { id?: number; kind: BattleKind; foe: Mon[]; name?: string; onWin?: () => void; npcId?: string; pvp?: PvpLink; friendly?: { opp: string; team: Mon[] }; foeSeed?: string; foeClass?: number; spectate?: { who: string; girl: boolean; mine: Mon[]; listen: (cb: (evs: BattleEvent[]) => void) => () => void } }
 let battleCounter = 0
 
 function PlayInner({ royale, username, look, settings, onSettings, onExit, onCustomize, world, built }: Props & { world: World; built: BuiltWorld }) {
@@ -203,6 +203,11 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
   const goneRings = useRef(new Set<number>())
   const outPlayers = useRef(new Set<string>()) // players that are out of the match
   const duelPending = useRef<string | null>(null)
+  // friendly battles: asked from the menu of a player, nothing of it counts (the team, the bag and the match stay exactly as they were)
+  const [friendlyAsk, setFriendlyAsk] = useState<null | { from: string; team: Mon[] }>(null)
+  const friendlyAskRef = useRef(friendlyAsk)
+  friendlyAskRef.current = friendlyAsk
+  const friendlyOut = useRef<null | { to: string; until: number }>(null)
   // the tournament after the last 5 minutes at the peak (state shared by everybody through messages)
   const tour = useRef(newTournament())
   const [tourRound, setTourRound] = useState(0)
@@ -217,7 +222,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
   const specBuf = useRef<BattleEvent[]>([])
   const specListeners = useRef(new Set<(evs: BattleEvent[]) => void>())
   const pvpListeners = useRef(new Set<(type: string, data: unknown) => void>())
-  const startDuelRef = useRef<(role: 'host' | 'guest', opp: string, team: Mon[]) => void>(() => {})
+  const startDuelRef = useRef<(role: 'host' | 'guest', opp: string, team: Mon[], mine?: Mon[]) => void>(() => {})
   const players = useMatchPlayers(royale?.id ?? null, username, look, () => handleRef.current?.getPos() ?? null, royale ? {
     pickedMe: trainer.team.length > 0 || trainer.pc.length > 0,
     expected: royale.players,
@@ -244,6 +249,20 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
       if (m.type === 'trade-cancel') { if (tradeRef.current?.partner === m.from) { setTrade(null); say(`${m.from} canceló el intercambio.`) } return }
       if (m.type === 'trade-offer') { const t = tradeRef.current; if (t && t.partner === m.from) setTrade({ ...t, theirs: m.data as Mon, myAccept: false, theirAccept: false }); return }
       if (m.type === 'trade-accept') { const t = tradeRef.current; if (t && t.partner === m.from) { const nt = { ...t, theirAccept: true }; setTrade(nt); finishTrade(nt) } return }
+      if (m.type === 'fr-req') { if (canFriendly() && !friendlyAskRef.current && Array.isArray(m.data)) setFriendlyAsk({ from: m.from, team: m.data as Mon[] }); else busySender.current?.duel({ to: m.from, type: 'fr-no' }); return }
+      if (m.type === 'fr-no') { if (friendlyOut.current?.to === m.from) { friendlyOut.current = null; say(`${m.from} can't battle right now.`) } return }
+      if (m.type === 'fr-ok') {
+        const o = friendlyOut.current
+        friendlyOut.current = null
+        if (o && o.to === m.from && Date.now() < o.until && canFriendly() && Array.isArray(m.data)) startDuelRef.current('host', m.from, m.data as Mon[], friendlyTeam())
+        else busySender.current?.duel({ to: m.from, type: 'fr-cancel' })
+        return
+      }
+      if (m.type === 'fr-cancel') {
+        if (friendlyAskRef.current?.from === m.from) setFriendlyAsk(null)
+        if (battleRef.current?.friendly?.opp === m.from) closeFriendly(`${m.from} left the friendly battle.`)
+        return
+      }
       if (m.type === 'pvp') { const d = m.data as { t: string; d: unknown }; for (const cb of pvpListeners.current) cb(d.t, d.d); return }
       if (m.type === 'challenge') { // a player touched me at the peak: the duel starts at once
         const ring = (() => { const q = handleRef.current?.getPos(); return q ? ringAt(q.x, q.y) : 0 })()
@@ -389,7 +408,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
 
   const startBattle = (b: ActiveBattle) => {
     if (busy.current || battleRef.current) return
-    if (!trainerRef.current.team.some((m) => m.hp > 0)) {
+    if (!b.friendly && !trainerRef.current.team.some((m) => m.hp > 0)) {
       say('All your Pokémon have fainted! Use a Revive from your bag (or find one).')
       return
     }
@@ -402,16 +421,52 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
   if (import.meta.env.DEV) (globalThis as { __pqWild?: unknown }).__pqWild = (ring = 1, species?: string, level = 3) => void (species ? createMon(species, level) : wildEncounter(ring)).then((mon) => startBattle({ kind: 'wild', foe: [mon] })) // developer hook
 
   /** Two players meet at the peak: the one whose name comes first runs the battle (host), the other follows (guest). */
-  const startDuel = (role: 'host' | 'guest', opp: string, team: Mon[]) => {
+  const startDuel = (role: 'host' | 'guest', opp: string, team: Mon[], mine?: Mon[]) => { // (`mine` = a friendly battle, fought with this healed copy of my team)
     const link: PvpLink = {
       role, hostName: role === 'host' ? username ?? 'You' : opp, guestName: role === 'host' ? opp : username ?? 'You',
       send: (type, data) => busySender.current?.duel({ to: opp, type: 'pvp', data: { t: type, d: data } }),
       listen: (cb) => { pvpListeners.current.add(cb); return () => { pvpListeners.current.delete(cb) } },
     }
-    if (role === 'host') announceRef.current({ k: 'duel', a: username ?? '', b: opp })
-    startBattle({ kind: 'trainer', foe: team, name: opp, pvp: link })
+    if (role === 'host' && !mine) announceRef.current({ k: 'duel', a: username ?? '', b: opp })
+    startBattle({ kind: 'trainer', foe: team, name: opp, pvp: link, friendly: mine ? { opp, team: mine } : undefined })
   }
   startDuelRef.current = startDuel
+
+  /** a friendly battle can start: free, still in the match, not at the peak (touching there is a real duel) and not in the tournament */
+  const canFriendly = (): boolean => {
+    const q = handleRef.current?.getPos()
+    return !battleRef.current && !busy.current && !eliminatedRef.current && !duelPending.current && !talking.current && !tradeRef.current && tour.current.round === 0 && trainerRef.current.team.length > 0 && !!q && ringAt(q.x, q.y) !== 4
+  }
+  /** everybody fights a friendly battle with a fully healed copy of the team: the real one is not touched */
+  const friendlyTeam = (): Mon[] => trainerRef.current.team.map(healedCopy)
+  const askFriendly = (to: string) => {
+    if (!canFriendly()) { say("You can't start a friendly battle right now."); return }
+    friendlyOut.current = { to, until: Date.now() + 30_000 }
+    busySender.current?.duel({ to, type: 'fr-req', data: friendlyTeam() })
+    say(`Friendly battle request sent to ${to}…`)
+  }
+  const answerFriendly = (yes: boolean) => {
+    const ask = friendlyAskRef.current
+    if (!ask) return
+    setFriendlyAsk(null)
+    friendlyAskRef.current = null
+    if (!yes || !canFriendly()) { busySender.current?.duel({ to: ask.from, type: 'fr-no' }); return }
+    const mine = friendlyTeam()
+    busySender.current?.duel({ to: ask.from, type: 'fr-ok', data: mine })
+    startDuel('guest', ask.from, ask.team, mine)
+  }
+  const closeFriendly = (text: string) => {
+    setBattle(null)
+    battleRef.current = null
+    busy.current = false
+    handleRef.current?.setNpcFreeze(null)
+    say(text)
+  }
+  useEffect(() => { // an unanswered request goes away by itself
+    if (!friendlyAsk) return
+    const id = window.setTimeout(() => answerFriendly(false), 28_000)
+    return () => window.clearTimeout(id)
+  }, [friendlyAsk])
 
   const endBattle = (outcome: BattleOutcome, t: Trainer) => {
     const sp = battleRef.current?.spectate
@@ -419,6 +474,11 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
       busySender.current?.duel({ to: sp.who, type: 'spec-leave' })
       watching.current = null; specBuf.current = []; specListeners.current.clear()
       setBattle(null); busy.current = false
+      return
+    }
+    const fr = battleRef.current?.friendly
+    if (fr) { // friendly: whatever happened, nothing changes
+      closeFriendly(outcome === 'win' ? `Friendly battle: you beat ${fr.opp}!` : outcome === 'lose' ? `Friendly battle: ${fr.opp} won.` : 'The friendly battle is over.')
       return
     }
     const before = trainerRef.current
@@ -748,7 +808,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
         busy={busyMapFn}
         events={events}
         handleRef={handleRef}
-        paused={panel !== null || battle !== null || waiting || speech !== null || eliminated || menuOpen || flyOpen || pmenu !== null || cardOf !== null || trade !== null || tradeAsk !== null || caughtMon !== null || champion !== null}
+        paused={panel !== null || battle !== null || waiting || speech !== null || eliminated || menuOpen || flyOpen || pmenu !== null || cardOf !== null || trade !== null || tradeAsk !== null || caughtMon !== null || champion !== null || friendlyAsk !== null}
         spectate={eliminated && !champion ? spectatePos : undefined}
         fighting={fightingNow}
         nameColor={colorOf}
@@ -822,6 +882,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
           onWatch={(() => { const b = batInfo.current.get(pmenu.name!); return (!royale || RULES.watchAlive > 0) && b && b.until > Date.now() ? () => { const n = pmenu.name!; setPmenu(null); startSpectate(n) } : undefined })()}
           onFriend={(add) => { const n = pmenu.name!; setPmenu(null); if (!chatUser) { say('Inicia sesión para tener amigos.'); return } void chat.friendAction(n, add).then((ok) => say(ok ? (add ? `${n} ahora es tu amigo.` : `${n} ya no es tu amigo.`) : 'No se pudo hacer eso.')) }}
           onWhisper={() => { const n = pmenu.name!; setPmenu(null); if (!chatUser) { say('Inicia sesión para chatear.'); return } chat.openWhisper(n); setChatOpen(true) }}
+          onFriendly={royale && !eliminated && royale.players.includes(pmenu.name) && !outPlayers.current.has(pmenu.name) ? () => { const n = pmenu.name!; setPmenu(null); askFriendly(n) } : undefined}
           onTrade={pmenu.fromChat ? undefined : () => { const n = pmenu.name!; setPmenu(null); if (!royale) { say('Solo se puede intercambiar en una partida con otros jugadores.'); return } sendTo(n, 'trade-req'); say(`Petición de intercambio enviada a ${n}…`) }}
         />
       )}
@@ -840,6 +901,16 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
             <p className="sub">{tradeAsk} quiere intercambiar Pokémon contigo.</p>
             <button className="primary" onClick={() => { const n = tradeAsk; setTradeAsk(null); sendTo(n, 'trade-ok'); setTrade({ partner: n, mine: null, theirs: null, myAccept: false, theirAccept: false }) }}>Aceptar</button>
             <button onClick={() => { sendTo(tradeAsk, 'trade-no'); setTradeAsk(null) }}>Rechazar</button>
+          </div>
+        </div>
+      )}
+      {friendlyAsk && (
+        <div className="modal-backdrop" style={{ zIndex: 75 }}>
+          <div className="panel modal">
+            <h2>{langRef.current === 'es' ? 'Combate amistoso' : 'Friendly battle'}</h2>
+            <p className="sub">{langRef.current === 'es' ? `${friendlyAsk.from} te reta a un combate amistoso. Pase lo que pase, no pierdes nada.` : `${friendlyAsk.from} challenges you to a friendly battle. Whatever happens, you lose nothing.`}</p>
+            <button className="primary" onClick={() => answerFriendly(true)}>{langRef.current === 'es' ? 'Aceptar' : 'Accept'}</button>
+            <button onClick={() => answerFriendly(false)}>{langRef.current === 'es' ? 'Rechazar' : 'Decline'}</button>
           </div>
         </div>
       )}
@@ -876,7 +947,8 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
       {battle && (
         <BattleScreen
           key={battle.id}
-          trainer={battle.spectate ? { ...trainer, team: battle.spectate.mine } : trainer}
+          trainer={battle.spectate ? { ...trainer, team: battle.spectate.mine } : battle.friendly ? { ...trainer, team: battle.friendly.team } : trainer}
+          onLeave={battle.friendly ? () => { busySender.current?.duel({ to: battle.friendly!.opp, type: 'fr-cancel' }); closeFriendly('You left the friendly battle.') } : undefined}
           foeTeam={battle.foe}
           kind={battle.kind}
           foeName={battle.name}

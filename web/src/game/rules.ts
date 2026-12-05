@@ -91,7 +91,7 @@ export const DEFAULT_RULES: Rules = {
   warnSeconds: 20, collapseOn: 1, peakSeconds: 300, tournamentOn: 1,
   maxLegendary: 1, itemsPerBattle: 4, expMultiplier: 10, trainerExpPercent: 150, duelHeal: 1,
   watchAlive: 1, watchEliminated: 1,
-  startPokeBalls: 5, startGreatBalls: 5, startUltraBalls: 0, startPotions: 3, startSuperPotions: 0, startRevives: 5,
+  startPokeBalls: 20, startGreatBalls: 10, startUltraBalls: 5, startPotions: 3, startSuperPotions: 0, startRevives: 5,
   centersOn: 1, respawnOnWipe: 1, peakWildOn: 0, peakNpcsOn: 0,
   encounterPercent: 11, legendary3Percent: 3,
   lvl1Min: 2, lvl1Max: 10, lvl2Min: 15, lvl2Max: 20, lvl3Min: 25, lvl3Max: 35, lvl4Min: 35, lvl4Max: 45,

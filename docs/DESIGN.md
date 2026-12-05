@@ -588,3 +588,7 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 - `game/shore.ts`: one shader sheet draws the game's sand bed + foam next to ANY water (island edge, ring channels, shrinking water).
 - Flat world rebuilt (SQL, slot 2): 3-tile water channels between the rings with 1-tile sand banks, natural tall grass, 124 scattered pines (never touching each other), clear ground around the gyms, no swimmers.
 - Rule: after any map change send the owner a top-down picture of the whole map.
+
+## Round 49
+- Starting bag: 20 Poké Balls, 10 Great Balls, 5 Ultra Balls (defaults in `rules.ts` AND the owner's `config` row).
+- FRIENDLY BATTLES: click a player (map or chat) → "Friendly battle" → they accept or decline (messages `fr-req/fr-ok/fr-no/fr-cancel`). Same host/guest duel code, with healed copies of both teams; nothing counts (no elimination, win count, exp, items or HP change), and it can be left at any time. Not offered at the peak or during the tournament. Tested with two browser tabs bridged by a BroadcastChannel, never with two real accounts.

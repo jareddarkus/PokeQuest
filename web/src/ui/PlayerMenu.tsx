@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { owEmote } from '../game/ow'
 import type { Mon } from '../data/dex'
 import { MonIcon } from './MonSprite'
+import { useLang } from '../i18n'
 
 /** the game's emote bubbles (files 7 - 18 of the emote archive) */
 export const EMOTE_IDS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
@@ -13,11 +14,12 @@ function EmoteImg({ idx }: { idx: number }) {
   return <img src={img.src} alt={`reacción ${idx}`} width={40} height={40} style={{ imageRendering: 'pixelated' }} draggable={false} />
 }
 
-export function PlayerPopup({ name, x, y, isFriend, onFriend, onWhisper, onTrade, onWatch, onCard, onClose }: {
-  name: string; x: number; y: number; isFriend: boolean; onWatch?: () => void; onCard?: () => void
+export function PlayerPopup({ name, x, y, isFriend, onFriend, onWhisper, onTrade, onWatch, onCard, onFriendly, onClose }: {
+  name: string; x: number; y: number; isFriend: boolean; onWatch?: () => void; onCard?: () => void; onFriendly?: () => void
   onFriend: (add: boolean) => void; onWhisper: () => void; onTrade?: () => void; onClose: () => void
 }) {
   const [confirm, setConfirm] = useState(false)
+  const es = useLang() === 'es'
   const left = Math.min(Math.max(8, x + 8), window.innerWidth - 230), top = Math.min(Math.max(8, y - 10), window.innerHeight - 220)
   return (
     <div className="pm-backdrop" onClick={onClose}>
@@ -28,6 +30,7 @@ export function PlayerPopup({ name, x, y, isFriend, onFriend, onWhisper, onTrade
             <button onClick={() => (isFriend ? setConfirm(true) : onFriend(true))}>{isFriend ? 'Quitar amigo' : 'Añadir amigo'}</button>
             <button onClick={onWhisper}>Susurrar</button>
             {onCard && <button onClick={onCard}>Tarjeta de entrenador</button>}
+            {onFriendly && <button className="primary" onClick={onFriendly}>{es ? 'Combate amistoso' : 'Friendly battle'}</button>}
             {onWatch && <button className="primary" onClick={onWatch}>Ver combate</button>}
             {onTrade && <button onClick={onTrade}>Intercambiar</button>}
             <button className="pm-close" onClick={onClose}>Cerrar</button>
