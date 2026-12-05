@@ -33,7 +33,7 @@ The graph is rebuilt on session start by `.claude/hooks/graphify-setup.sh` (AST 
 - `ui/BattleScreen.tsx` battle UI; `battle/engine.ts` Showdown sim wrapper (`BattleEvent`s); `rom/effVm.ts` + `rom/splFx.ts` move effects; `battle/pvp.ts`, `battle/spectate.ts`.
 - `ui/SummaryCard.tsx`+`summary.css` info window (has phone layout); `modern.css` theme; `ui/Modern*.tsx` bag/party/PC.
 - `net/useMatchPlayers.ts`, `net/useLobby.ts`, `net/announce.ts`, `ui/useChat.ts`, `ui/ChatPanel.tsx` — multiplayer/chat.
-- `rom/*` reads the user's ROM in-browser (IndexedDB). Bumping `VERSION` in `rom/store.ts` (now 51) forces friends to re-pick the ROM.
+- `rom/*` reads the user's ROM in-browser (IndexedDB). Bumping `VERSION` in `rom/store.ts` (now 53) forces friends to re-pick the ROM.
 - `world/*` + `ui/WorldEditor.tsx` — owner's world editor (`?editor` or main-menu "World Builder" for admin).
 - Dev hooks (dev server only): `__pqWild(ring,species,level)`, `__pqTp(x,y)`, `__pqTalk(npcId)`, `__pqElim()`, `__pqAnn(...)`, `__pqFakePlayers`, `__pqSpec/__pqSpecEv`, `__run`, `__spl`.
 
@@ -50,6 +50,8 @@ Ring island battle royale: rings 1–3 collapse every 5 min (editable) → peak:
 - Pending from the user: (1) bring back Pokémon Centers (one per ring 1–3 NE side; door heals team; wiped team respawns at ring center) — original code in commit `af1aa20`, removed in `e5eee21`; keep 5+5 starting balls; (2) shrinking circle ON by default (`collapseOn` initial state in `PlayScreen.tsx`).
 - Never tested with two real accounts: announcements, tournament, spectating, name colours. Made by eye, not ROM: `HOVERERS` (`ui/AnimSprite.tsx`), `OW_TO_CLASS` (`data/trainerClasses.ts`); Spanish burn/poison damage sentences are from memory. Open: floating houses/unwalkable spots/walkable rocks, trade hardening, long-grass effect, real phone testing.
 - Supabase advisors (2026-11-27): 5 SECURITY DEFINER RPCs callable by `authenticated` (add_friend, claim_world_admin, my_friends, remove_friend, user_id_of — probably intended, review), leaked-password protection off, `app_secrets` has RLS but no policy (intended lock-down).
+
+- Dev test gotchas: `fetchSlot`/`getActive` give up after 6 s and silently load the normal island (check `__pqWorld.world.custom`); `touch` edited files before a ROM re-import (stale modules); a re-import in the hidden Browser pane takes ~20 min.
 
 ## 6. Keep this skill alive
 When you learn something durable (a gotcha, a verified fact, a decision), add it here in one line. Keep this file short.

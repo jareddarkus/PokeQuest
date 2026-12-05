@@ -6,7 +6,9 @@ import { applyClip } from '../rom/mapModel'
 import type { BuiltWorld } from '../rom/chunkWorld'
 import { C, RADIUS, SIZE, T } from '../game/world'
 import { SAND_EDGE_TEXTURE, SAND_TEXTURE, sandField, sandMaterial } from './sandEdges'
-import { leanDirections, outline, type P2 } from './cliffs'
+import { coastField, leanDirections, outline, type P2 } from './cliffs'
+import { applySeasons } from './seasonBlend'
+import { summitFloor, summitObjects, summitPosts, summitRadius } from './peak'
 import type { GameEvent, PokeGroup } from './events'
 
 /** How high one height step is (tiles). */
@@ -24,6 +26,8 @@ export interface PlacedObject {
   z: number
   /** turned by this many degrees */
   rot: number
+  /** can be walked through (flags, lamp posts): it blocks no tile */
+  walk?: boolean
 }
 
 export interface CustomWorld {
@@ -156,21 +160,24 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
   const mesh = (g: THREE.BufferGeometry, mat: THREE.Material) => { const m = new THREE.Mesh(g, mat); m.frustumCulled = false; group.add(m); return m }
   const green = (r: number, gr: number, b: number) => gr - 0.6 * (r + b) / 2
   const texOf = (name: string): THREE.DataTexture | null => built.textureNamed(name, true, name === DEFAULT_TEXTURE ? green : undefined)
-  const SEASONS = cw.seasons ? [0, 1, 2, 3] : [-1]
-  const sOf = (x: number, z: number) => (cw.seasons ? seasonAt(x, z) : -1)
-  /** a picture in the season of a place (-1 = no seasons) */
-  const pic = (season: number, name: string): THREE.DataTexture | null => (season >= 0 ? built.seasonTexture(season, name, true) : null) ?? texOf(name)
   const matFor = (t: THREE.Texture | null, fallback: number): THREE.MeshBasicMaterial => {
     const m = new THREE.MeshBasicMaterial({ map: t ?? undefined, color: t ? 0xffffff : fallback, side: THREE.DoubleSide, alphaTest: 0.4, transparent: true })
     applyClip(m, built.uniforms)
     return m
   }
-  const lv = (i: number) => (cw.kind[i] === T.Water ? 0 : cw.level[i])
+  /** a material for a map picture; with seasons, the four season pictures of it fading into each other */
+  const seasonal = (name: string, fallback: number, repeat = true, score?: (r: number, g: number, b: number) => number): THREE.MeshBasicMaterial => {
+    const plain = built.textureNamed(name, repeat, score)
+    const pics = cw.seasons ? [0, 1, 2, 3].map((s) => built.seasonTexture(s, name, repeat) ?? plain) : []
+    if (!pics.length || pics.some((t) => !t)) return matFor(plain, fallback)
+    const m = matFor(pics[0], fallback)
+    applySeasons(m, pics as THREE.Texture[], built.uniforms)
+    return m
+  }
   const topY = (i: number) => (cw.kind[i] === T.Water ? built.waterY : heightOf(built, cw.level[i]))
 
-  const byTex = new Map<string, Geo>() // (key: season : picture)
-  const walls = geo(), banks = geo()
-  const lips = new Map<number, Geo>() // (per season)
+  const byTex = new Map<number, Geo>() // (key: the tile's picture number, 0 = the plain ground)
+  const walls = geo(), banks = geo(), lip = geo()
   const tall: number[] = []
   // the outline of the ground against the water: rounded corners (world/cliffs.ts)
   const shape = outline((x, z) => cw.kind[z * SIZE + x] !== T.Water, (i) => cw.level[i])
@@ -191,15 +198,13 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
       if (isSand(j) || !cw.tile[j] || cw.tex[cw.tile[j] - 1] === DEFAULT_TEXTURE || (cw.kind[j] === T.Sand && cw.level[j] > 0)) nearSand[j] = 1
     }
   }
-  const sandy = new Map<number, Geo>() // (per season)
-  const sandGroup = (i: number): Geo => { const s = sOf(i % SIZE, (i / SIZE) | 0); return sandy.get(s) ?? sandy.set(s, geo()).get(s)! }
+  const sandy = geo()
   /** the picture group of a land tile's top */
   const topGroup = (i: number): Geo => {
     let ti = cw.tile[i]
     if (hasSandArt && isSand(i)) ti = 0 // (ground, with the sand laid over it)
     if (cw.kind[i] === T.Sand && cw.level[i] > 0) ti = 0 // (the edge of a high ground is grass with a rocky lip, not a beach)
-    const key = `${sOf(i % SIZE, (i / SIZE) | 0)}:${ti}`
-    return byTex.get(key) ?? byTex.set(key, geo()).get(key)!
+    return byTex.get(ti) ?? byTex.set(ti, geo()).get(ti)!
   }
   /** a flat shape at height y, as a fan around `mid` (`closed`: the last point is joined to the first one) */
   const fan = (g: Geo, poly: P2[], mid: P2, y: number, tx: number, tz: number, closed = true) => {
@@ -215,7 +220,7 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
       if (cw.kind[i] === T.Water || opts.only === 'objects') continue
       const y = topY(i)
         fan(topGroup(i), shape.top(i), [x + 0.5, z + 0.5], y, x, z)
-      if (nearSand[i]) fan(sandGroup(i), shape.top(i), [x + 0.5, z + 0.5], y + 0.012, x, z)
+      if (nearSand[i]) fan(sandy, shape.top(i), [x + 0.5, z + 0.5], y + 0.012, x, z)
       if (cw.kind[i] === T.Tall) tall.push(i)
       // a step down to LOWER GROUND (a world of the editor may have them): a straight wall
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -239,7 +244,7 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
     // the inner corners of the water, filled up with the ground next to them
     for (const f of shape.fills) {
       fan(topGroup(f.tile), f.poly.slice(1), f.poly[0], topY(f.tile), f.tile % SIZE, (f.tile / SIZE) | 0, false)
-      if (nearSand[f.tile]) fan(sandGroup(f.tile), f.poly.slice(1), f.poly[0], topY(f.tile) + 0.012, f.tile % SIZE, (f.tile / SIZE) | 0, false)
+      if (nearSand[f.tile]) fan(sandy, f.poly.slice(1), f.poly[0], topY(f.tile) + 0.012, f.tile % SIZE, (f.tile / SIZE) | 0, false)
     }
     // the faces of the edges: rock that leans out a little; a high edge has the game's grassy lip along the top, a low one is a bank of sand
     const lean = leanDirections(shape.edges)
@@ -258,30 +263,33 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
         [[ua, v1], [ub, v1], [ub, v0], [ua, v0]])
       if (!high) { face(banks, y, 0, 0, built.waterY - 0.05, 0.12, 0.5); continue }
       face(walls, y - 0.3, 0.13, 0, built.waterY - 0.05, 0.55, (h - 0.25) / 2) // the rock
-      const s = sOf(e.tile % SIZE, (e.tile / SIZE) | 0)
-      const lip = lips.get(s) ?? lips.set(s, geo()).get(s)!
       face(lip, y + 0.002, -0.02, 0, y - 0.34, 0.16, 1) // the lip
     }
   }
-  if (opts.only !== 'objects') for (const [key, g] of byTex) { const [s, ti] = key.split(':').map(Number); mesh(toGeometry(g), matFor(pic(s, ti ? cw.tex[ti - 1] : DEFAULT_TEXTURE) ?? texOf(DEFAULT_TEXTURE), 0x59b84a)) }
-  if (sandy.size) {
-    const field = sandField(isSand, (i) => cw.kind[i] === T.Water)
-    for (const [s, g] of sandy) { const m = sandMaterial(built, field, s); if (m) mesh(toGeometry(g), m) }
+  if (opts.only !== 'objects') for (const [ti, g] of byTex) {
+    const name = ti ? cw.tex[ti - 1] : DEFAULT_TEXTURE
+    const known = name === DEFAULT_TEXTURE || !!built.textureNamed(name, true)
+    mesh(toGeometry(g), seasonal(known ? name : DEFAULT_TEXTURE, 0x59b84a, true, !known || name === DEFAULT_TEXTURE ? green : undefined))
   }
-  if (opts.only !== 'objects') for (const [s, g] of lips) mesh(toGeometry(g), matFor((s >= 0 ? built.seasonTexture(s, LIP_TEXTURE, true) : null) ?? built.textureNamed(LIP_TEXTURE, true), 0x9a8a4a))
+  if (sandy.idx.length) {
+    const m = sandMaterial(built, sandField(isSand, (i) => cw.kind[i] === T.Water), !!cw.seasons)
+    if (m) mesh(toGeometry(sandy), m)
+  }
+  if (lip.idx.length) mesh(toGeometry(lip), seasonal(LIP_TEXTURE, 0x9a8a4a))
+  const summit = summitRadius(cw)
+  if (summit && opts.only !== 'objects') { const floor = summitFloor(built, topY(C * SIZE + C)); if (floor) group.add(floor) }
+  // the coast as it is drawn, for the foam of the sea (game/shore.ts)
+  if (opts.only !== 'objects') built.coast = coastField(shape)
   if (walls.idx.length && opts.only !== 'objects') mesh(toGeometry(walls), matFor(texOf(CLIFF_TEXTURE), 0x8a6a3a))
   if (banks.idx.length && opts.only !== 'objects') mesh(toGeometry(banks), matFor(built.textureNamed('sea_jimen', true, (r, g, b) => r + g - 2 * b - Math.abs(r - 220) * 0.2), 0xe8d890))
 
   // tall grass: the game's three leaf pictures one above the other
-  if (tall.length && opts.only !== 'objects') for (const s of SEASONS) {
-    const some = tall.filter((i) => sOf(i % SIZE, (i / SIZE) | 0) === s)
-    if (!some.length) continue
+  if (tall.length && opts.only !== 'objects') {
     const flat = (name: string, dy: number) => {
-      const tex = (s >= 0 ? built.seasonTexture(s, name, true) : null) ?? built.textureNamed(name, true, green)
-      const m = matFor(tex, 0x2a8a3a)
-      const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m, some.length)
+      const m = seasonal(name, 0x2a8a3a, true, green)
+      const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m, tall.length)
       const m4 = new THREE.Matrix4()
-      some.forEach((i, k) => { m4.makeTranslation((i % SIZE) + 0.5, topY(i) + dy, ((i / SIZE) | 0) + 0.5); im.setMatrixAt(k, m4) })
+      tall.forEach((i, k) => { m4.makeTranslation((i % SIZE) + 0.5, topY(i) + dy, ((i / SIZE) | 0) + 0.5); im.setMatrixAt(k, m4) })
       im.frustumCulled = false
       group.add(im)
     }
@@ -291,11 +299,8 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
   const blocked = new Uint8Array(SIZE * SIZE)
   const holders = new Map<number, THREE.Group>()
   if (opts.only !== 'ground') {
-    for (const s of SEASONS) {
-      const pines = cw.objects.filter((o) => o.kind === 'pine' && sOf(Math.round(o.x - 1), Math.round(o.z - 1)) === s)
-      if (!pines.length) continue
-      const treePic = (name: string) => (s >= 0 ? built.seasonTexture(s, name, false) : null) ?? built.textureNamed(name, false)
-      const side = treePic('ki02ax'), crown = treePic('ki02bx'), base = treePic('ki02c'), tip = treePic('ki02dx')
+    const pines = cw.objects.filter((o) => o.kind === 'pine')
+    if (pines.length) {
       const mSide = geo(), mCrown = geo(), mBase = geo(), mTip = geo()
       for (const o of pines) {
         const x = Math.round(o.x - 1), z = Math.round(o.z - 1) // a pine is 2 x 2 tiles
@@ -307,10 +312,10 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
         quad(mSide, [[x + 1, y0, z], [x + 1, y0, z + 2], [x + 1, y0 + 3.3, z + 2], [x + 1, y0 + 3.3, z]], [[0, 1], [1, 1], [1, 0], [0, 0]])
         for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) { const tx = x + a, tz = z + b; if (tx >= 0 && tz >= 0 && tx < SIZE && tz < SIZE) blocked[tz * SIZE + tx] = 1 }
       }
-      const add = (g: Geo, tex: THREE.Texture | null) => { if (tex && g.idx.length) mesh(toGeometry(g), matFor(tex, 0x2a6a3a)) }
-      add(mBase, base); add(mCrown, crown); add(mTip, tip); add(mSide, side)
+      const add = (g: Geo, name: string) => { if (built.textureNamed(name, false) && g.idx.length) mesh(toGeometry(g), seasonal(name, 0x2a6a3a, false)) }
+      add(mBase, 'ki02c'); add(mCrown, 'ki02bx'); add(mTip, 'ki02dx'); add(mSide, 'ki02ax')
     }
-    for (const o of cw.objects) {
+    for (const o of summit ? [...cw.objects, ...summitObjects()] : cw.objects) {
       if (o.kind !== 'model' || o.pack === undefined || o.model === undefined) continue
       const b = built.makeBuilding(o.pack, o.model)
       if (!b) continue
@@ -324,11 +329,12 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
       holders.set(o.id, holder)
       group.add(holder)
       holder.updateMatrixWorld(true)
+      if (o.walk) continue
       const wb = new THREE.Box3().setFromObject(holder)
       for (let tz = Math.floor(wb.min.z + 0.25); tz <= Math.floor(wb.max.z - 0.25); tz++) for (let tx = Math.floor(wb.min.x + 0.25); tx <= Math.floor(wb.max.x - 0.25); tx++) if (tx >= 0 && tz >= 0 && tx < SIZE && tz < SIZE) blocked[tz * SIZE + tx] = 1
     }
+    if (summit) for (const i of summitPosts()) blocked[i] = 1
     for (let i = 0; i < SIZE * SIZE; i++) if (blocked[i] && built.ground[i] !== T.Water) built.ground[i] = T.Tree
   }
-  void lv
   return { group, blocked, holders }
 }

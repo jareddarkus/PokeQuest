@@ -26,6 +26,8 @@ export interface BuiltWorld {
   seasonTexture: (season: number, name: string, repeat: boolean) => THREE.DataTexture | null
   /** the building packs: how many models each has (for the world editor's palette) */
   packModels: () => Array<{ pack: number; count: number }>
+  /** editor worlds: the distance of every place of the sea to the coast as it is drawn (world/cliffs.ts coastField) */
+  coast?: THREE.DataTexture
   /** 1 = a path tile of the meadow (set by game/meadow.ts) */
   pathMask?: Uint8Array
   /** 1 = a tile of a bridge (the game's upper level is walkable there; a bridge deck gets no tall grass) */

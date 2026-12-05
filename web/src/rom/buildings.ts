@@ -67,6 +67,16 @@ export function choosePack(ids: number[], packs: Array<Pack | null>): number {
 /** The Pokémon Center building (model `pc_01`, building 0: every pack has it). */
 export const CENTER_MODEL = { pack: 0, model: 0 }
 
+/** The pieces of the summit in the middle of the island (world/peak.ts). */
+export const PEAK_MODELS = {
+  temple: { pack: 13, model: 32 }, // badgegate_01: the gate temple of the Victory Road
+  wallWest: { pack: 38, model: 28 }, // badgegate_03
+  wallEast: { pack: 43, model: 28 }, // badgegate_08
+  fountain: { pack: 55, model: 32 }, // wbt_fountain
+  lamps: { pack: 15, model: 30 }, // h04_ligth
+  bell: { pack: 22, model: 28 }, // toh_bell01
+}
+
 /** The real gym buildings of the game (pack, model). Each gym of the island gets one. */
 export const GYM_MODELS: Array<{ pack: number; model: number }> = [
   { pack: 35, model: 30 }, // c04_gym_01

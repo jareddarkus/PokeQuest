@@ -622,3 +622,8 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 
 ## Round 56 — the game's own sand-to-grass edge
 Shores at sea level and paths of editor worlds are drawn with the game's road pictures: `michi01b` inside and the strip `michi01a` (grass tufts on one side, sand on the other, one per season) along a smoothed edge (`world/sandEdges.ts`: blurred tile mask -> distance picture, 4 samples per tile; shader picks the row of the strip by distance). Only the drawing changes. `softPaths` is now used by the meadow world only. No ROM version bump (the pictures were already in the season files).
+
+## Round 57 — seasons fade into each other, smooth coasts, the summit
+- Seasons: along the two border lines the season pictures are mixed over a band of ~14 tiles with a wavy edge (`world/seasonBlend.ts`): ground, sand + edge strip, cliff lip, tall grass, pines. One material per picture instead of one per season.
+- Coasts: the points of the tile outline are evened out (max 0.45 tile, `world/cliffs.ts` `evenedPoints`), so staircases become diagonals / curves; the foam follows a distance picture of that drawn coast (`coastField` → `built.coast` → `game/shore.ts`). Near the shrinking water it still follows tile by tile. Walking unchanged.
+- Summit (`world/peak.ts`, only when the middle is stone): Victory Road gate temple (north), two badge walls (west/east), golden fountain with lamps (middle), two bells (south), floor rings and avenues. Added at draw time, not saved in the world. New building packs + floor pictures → ROM store VERSION 53.

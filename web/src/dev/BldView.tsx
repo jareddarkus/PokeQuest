@@ -1,4 +1,5 @@
 // DEVELOPER TOOL (local test server only): look at the building models of one pack.  ?bldview&pack=0&from=0&n=12
+// ?bldview&scan lists all model names; ?bldview&list=5.32,24.28 shows those (pack.model) side by side.
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { devRomSource } from '../rom/devSource'
@@ -36,7 +37,8 @@ export default function BldView() {
       }
       const pack = Number(q.get('pack') ?? 0)
       const from = Number(q.get('from') ?? 0)
-      const jobs = q.has('gyms') ? GYM_MODELS.map((g) => ({ pack: g.pack, idx: g.model })) : Array.from({ length: Number(q.get('n') ?? 12) }, (_, k) => ({ pack, idx: from + k }))
+      const list = q.get('list')?.split(',').map((v) => ({ pack: Number(v.split('.')[0]), idx: Number(v.split('.')[1]) }))
+      const jobs = list ?? (q.has('gyms') ? GYM_MODELS.map((g) => ({ pack: g.pack, idx: g.model })) : Array.from({ length: Number(q.get('n') ?? 12) }, (_, k) => ({ pack, idx: from + k })))
       const n = jobs.length
       const models = splitModels(packs[pack])
       const names: string[] = []
@@ -54,7 +56,8 @@ export default function BldView() {
         const tex = readTexFile(texs[jobs[k].pack])
         if (!raw) break
         const nm = readModelName(raw) ?? '?'
-        names.push(`${jobs[k].pack}.${jobs[k].idx}:${nm}`)
+        const bs = (() => { try { const o = buildModelObject(readModels(raw)[0], tex ?? { texs: [], pals: [] }); const v = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); return ` (${v.x.toFixed(1)}x${v.y.toFixed(1)}x${v.z.toFixed(1)})` } catch { return '' } })()
+        names.push(`${jobs[k].pack}.${jobs[k].idx}:${nm}${bs}`)
         const scene = new THREE.Scene()
         scene.background = new THREE.Color('#7fb4e0')
         scene.add(new THREE.AmbientLight('#ffffff', 1.2))

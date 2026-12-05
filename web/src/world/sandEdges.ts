@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import type { BuiltWorld } from '../rom/chunkWorld'
 import { applyClip } from '../rom/mapModel'
 import { SIZE } from '../game/world'
+import { SEASON_GLSL } from './seasonBlend'
 
 export const SAND_TEXTURE = 'michi01b'
 export const SAND_EDGE_TEXTURE = 'michi01a'
@@ -62,25 +63,26 @@ export function sandField(isSand: (i: number) => boolean, isWater: (i: number) =
   return tex
 }
 
-/** The material that lays the sand and its edge over the ground of one season (-1 = no seasons). Null when the game's pictures are not there. */
-export function sandMaterial(built: BuiltWorld, field: THREE.DataTexture, season: number): THREE.MeshBasicMaterial | null {
-  const pic = (name: string) => (season >= 0 ? built.seasonTexture(season, name, true) : null) ?? built.textureNamed(name, true)
-  const sand = pic(SAND_TEXTURE), edge = pic(SAND_EDGE_TEXTURE)
-  if (!sand || !edge) return null
+/** The material that lays the sand and its edge over the ground (with `seasons`: each season's pictures, fading into each other). Null when the game's pictures are not there. */
+export function sandMaterial(built: BuiltWorld, field: THREE.DataTexture, seasons: boolean): THREE.MeshBasicMaterial | null {
+  const pic = (season: number, name: string) => (seasons ? built.seasonTexture(season, name, true) : null) ?? built.textureNamed(name, true)
+  const sands = [0, 1, 2, 3].map((s) => pic(s, SAND_TEXTURE)), edges = [0, 1, 2, 3].map((s) => pic(s, SAND_EDGE_TEXTURE))
+  if (sands.includes(null) || edges.includes(null)) return null
   const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
   applyClip(mat, built.uniforms)
   const clipCompile = mat.onBeforeCompile
   mat.onBeforeCompile = (shader, renderer) => {
     clipCompile(shader, renderer)
     shader.uniforms.uField = { value: field }
-    shader.uniforms.uSand = { value: sand }
-    shader.uniforms.uEdge = { value: edge }
+    sands.forEach((t, k) => { shader.uniforms[`uSand${k}`] = { value: t } })
+    edges.forEach((t, k) => { shader.uniforms[`uEdge${k}`] = { value: t } })
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', [
         '#include <common>',
         'uniform sampler2D uField;',
-        'uniform sampler2D uSand;',
-        'uniform sampler2D uEdge;',
+        'uniform sampler2D uSand0, uSand1, uSand2, uSand3;',
+        'uniform sampler2D uEdge0, uEdge1, uEdge2, uEdge3;',
+        SEASON_GLSL,
         `float pqDist(vec2 p) { return texture2D(uField, p / ${SIZE}.0).r * 2.0 - 1.0; }`,
       ].join('\n'))
       .replace('#include <map_fragment>', [
@@ -90,9 +92,12 @@ export function sandMaterial(built: BuiltWorld, field: THREE.DataTexture, season
         'float pqGx = pqDist(pqQ + vec2(0.25, 0.0)) - pqDist(pqQ - vec2(0.25, 0.0));',
         'float pqGz = pqDist(pqQ + vec2(0.0, 0.25)) - pqDist(pqQ - vec2(0.0, 0.25));',
         'float pqAlong = abs(pqGx) > abs(pqGz) ? vWPos.z : vWPos.x;', // (the strip runs along the edge)
-        'vec3 pqSand = texture2D(uSand, vWPos.xz).rgb;',
-        'vec3 pqStrip = texture2D(uEdge, vec2(pqAlong, clamp(pqSd + 0.5, 0.03, 0.97))).rgb;',
-        'diffuseColor = vec4(pqSd < 0.5 ? pqStrip : pqSand, 1.0);',
+        'vec4 pqW = pqSeasons(vWPos.xz);',
+        'vec2 pqUv = pqSd < 0.5 ? vec2(pqAlong, clamp(pqSd + 0.5, 0.03, 0.97)) : vWPos.xz;',
+        'vec3 pqCol = pqSd < 0.5',
+        '  ? texture2D(uEdge0, pqUv).rgb * pqW.x + texture2D(uEdge1, pqUv).rgb * pqW.y + texture2D(uEdge2, pqUv).rgb * pqW.z + texture2D(uEdge3, pqUv).rgb * pqW.w',
+        '  : texture2D(uSand0, pqUv).rgb * pqW.x + texture2D(uSand1, pqUv).rgb * pqW.y + texture2D(uSand2, pqUv).rgb * pqW.z + texture2D(uSand3, pqUv).rgb * pqW.w;',
+        'diffuseColor = vec4(pqCol, 1.0);',
       ].join('\n'))
   }
   mat.customProgramCacheKey = () => 'pq-sand-edges'

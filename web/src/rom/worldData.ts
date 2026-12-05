@@ -2,12 +2,14 @@
 // player's game file into the player's browser storage; the game then builds its 3D world from those.
 import { NdsFile, parseNarc } from './nds'
 import { decodeTexture, readModelName, readModels, readTexFile } from './nitro'
-import { BUILDING_PACKS_NARC, BUILDING_TEX_NARC, CENTER_MODEL, GYM_MODELS, choosePack, parsePack, readBuildingTable, type BuildingSpec } from './buildings'
+import { BUILDING_PACKS_NARC, BUILDING_TEX_NARC, CENTER_MODEL, GYM_MODELS, PEAK_MODELS, choosePack, parsePack, readBuildingTable, type BuildingSpec } from './buildings'
 
 /** A block of n x n neighbouring map chunks (each 32 x 32 tiles) taken from the real Unova overworld grid. */
 export interface WorldWindow { x0: number; y0: number; n: number }
 /** the game's grey cobblestone ground and a rocky ground (the peak) */
 export const STONE_TEXTURES = ['o23_yuka_a_', 'h06iwa01']
+/** the floor of the summit (world/peak.ts): gold bricks, white tiles, the great paving and the emblem stone */
+export const PEAK_FLOORS = ['o38_renga', 'C12_tile', 'o38_yuka2', 'o38_mon_mark']
 export const WORLD_WINDOW: WorldWindow = { x0: 20, y0: 5, n: 5 }
 
 export interface ChunkData { gx: number; gy: number; map: Uint8Array; texIndex: number }
@@ -69,7 +71,7 @@ export async function extractWorldData(nds: NdsFile, win: WorldWindow, onProgres
     }
   }
   onProgress?.('Reading the island map…', maps.length, maps.length)
-  for (const g of [...GYM_MODELS, CENTER_MODEL]) if (!usedPacks[g.pack] && packFiles[g.pack]) usedPacks[g.pack] = { bld: new Uint8Array(packFiles[g.pack]), tex: new Uint8Array(packTex[g.pack]) }
+  for (const g of [...GYM_MODELS, CENTER_MODEL, ...Object.values(PEAK_MODELS)]) if (!usedPacks[g.pack] && packFiles[g.pack]) usedPacks[g.pack] = { bld: new Uint8Array(packFiles[g.pack]), tex: new Uint8Array(packTex[g.pack]) }
   let anims: Uint8Array[] = []
   try { anims = parseNarc(await nds.get('a/0/6/8')).map((f) => new Uint8Array(f)) } catch { /* no animations */ }
   // The game keeps every outdoor picture set four times, one after the other: spring (2, 6, 10 ...), summer, autumn, winter. Spring to autumn: the first group;
@@ -87,7 +89,7 @@ export async function extractWorldData(nds: NdsFile, win: WorldWindow, onProgres
   for (let i = 5; i < texFiles.length && winter < 0; i += 4) if (has(i, 'grass01ax') && has(i, 'ki02bx') && snowy(i)) winter = i
   const seasonIds = [2, 3, 4, winter >= 0 ? winter : 5]
   const seasons = seasonIds.every((i) => has(i, 'grass01ax')) ? seasonIds.map((i) => new Uint8Array(texFiles[i])) : []
-  const stoneSets = [...new Set(STONE_TEXTURES.map((name) => archiveNames.findIndex((s) => !!s?.has(name))))].filter((i) => i >= 0)
+  const stoneSets = [...new Set([...STONE_TEXTURES, ...PEAK_FLOORS].map((name) => archiveNames.findIndex((s) => !!s?.has(name))))].filter((i) => i >= 0)
   const extra = stoneSets.map((i) => new Uint8Array(texFiles[i]))
   return { window: win, chunks, textures, buildings, packs: usedPacks, anims, seasons, extra }
 }
