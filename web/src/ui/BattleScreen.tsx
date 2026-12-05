@@ -979,7 +979,9 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
       for (let i = 0; i < working.length; i++) {
         const g = gains.current.get(working[i].uid)
         if (!g) continue
-        let upd: Mon = { ...g.mon, hp: Math.min(maxHp(g.mon), Math.max(0, working[i].hp) + (working[i].hp > 0 ? g.grown : 0)) }
+        const was = working[i] // (with the power points and the status it ends the battle with; a move learned just now starts full)
+        const pp = was.pp ? g.mon.moves.map((mv) => { const j = was.moves.indexOf(mv); return j >= 0 && was.pp![j] !== undefined ? was.pp![j] : Dex.moves.get(mv).pp }) : undefined
+        let upd: Mon = { ...g.mon, pp, status: was.status, hp: Math.min(maxHp(g.mon), Math.max(0, was.hp) + (was.hp > 0 ? g.grown : 0)) }
         if (winner === 'p1' && leveled.current.has(upd.uid)) {
           const to = levelEvolution(upd)
           if (to) {

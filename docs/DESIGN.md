@@ -595,3 +595,9 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 
 ## Round 50
 - Flat world (data only, SQL): pines in groves (229; rows every 3 tiles so there is always a way through) and more tall grass (4719 tiles). Checked: each ring is one connected piece and can be walked all the way round.
+
+## Round 51
+- Each ring has TWO gyms (north, south) and TWO Pokémon Centers (east, west). Each match draws a different type per ring from all 18; both gyms of a ring use it (`ringTypes` in `generateWorld`, seeded by the match; `EXTRA_LEADERS` fill types with fewer than two Unova leaders).
+- NOTHING is recovered after a battle (only a just-caught Pokémon joins at full health). HP, PP and now STATUS (`Mon.status`) carry over; Centers (or healing tiles) restore all. A wiped team wakes up, healed, at the nearer Center of its ring. The full heal before player duels is still the owner's rule `duelHeal`.
+- Pickup message shows only item pictures. No items at the peak. Owner config: `centersOn` = 1.
+- Flat world: rings raised 2 height steps each (cliffs down into the water channels), ring road + 4 spokes per ring (`michi03a` tiles drawn as soft paths), cobblestone peak with a rocky rim, FOUR SEASONS by quarter (`seasons: true`: NE spring, SE summer, SW autumn, NW snowy winter), from the game's own seasonal map pictures. ROM store VERSION 52 (friends pick the game file again once).

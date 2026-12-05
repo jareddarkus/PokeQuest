@@ -377,7 +377,8 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
     const pos = handleRef.current?.getPos()
     const ring = pos ? ringAt(pos.x, pos.y) : 0
     let target: { x: number; y: number } | null = null
-    const center = world.gyms.find((g) => g.center && g.ring === ring)
+    const near = (g: { doorX: number; doorY: number }) => (pos ? Math.hypot(g.doorX - pos.x, g.doorY - pos.y) : 0)
+    const center = world.gyms.filter((g) => g.center && g.ring === ring).sort((a, b) => near(a) - near(b))[0] // (the nearer of the two)
     if (center) target = { x: center.doorX, y: center.doorY + 1 }
     else if (world.triggers) { // (a world of the editor: its healing tiles are the centers)
       for (const [key, v] of world.triggers) { if (v.type !== 6) continue; const hx = key % SIZE, hy = Math.floor(key / SIZE); if (ringAt(hx, hy) === ring) { target = { x: hx, y: hy + 1 }; break } }
@@ -394,7 +395,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
   if (import.meta.env.DEV) (globalThis as { __pqBlackOut?: unknown }).__pqBlackOut = blackOut // developer hook
 
   /** A Pokémon with all its HP and PP back. */
-  const healedCopy = (m: Mon): Mon => { const { pp: _pp, ...rest } = m; void _pp; return JSON.parse(JSON.stringify({ ...rest, hp: maxHp(m) })) as Mon }
+  const healedCopy = (m: Mon): Mon => { const { pp: _pp, status: _status, ...rest } = m; void _pp; void _status; return JSON.parse(JSON.stringify({ ...rest, hp: maxHp(m) })) as Mon }
   /** Before two players fight each other, every Pokémon of both teams gets all its HP and PP back (items already used stay used): it is announced, and the healed team is returned. */
   const duelTeam = (): Mon[] => (RULES.duelHeal > 0 ? trainerRef.current.team.map(healedCopy) : trainerRef.current.team) // (the owner can turn the full heal before duels off)
   const restoreForDuel = (): Mon[] => {
@@ -483,8 +484,8 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
     }
     const before = trainerRef.current
     const had = new Set([...before.team, ...before.pc].map((m) => m.uid))
-    // after a battle you won (or a catch) the whole team is as new: HP, PP and status; so is the Pokémon you just caught, wherever it went
-    if (outcome === 'win' || outcome === 'caught') t = { ...t, team: t.team.map(healedCopy), pc: t.pc.map((m) => (had.has(m.uid) ? m : healedCopy(m))) }
+    // nothing is recovered after a battle (Pokémon Centers and your own items do that); only a Pokémon you have just caught joins at full health
+    if (outcome === 'caught') t = { ...t, team: t.team.map((m) => (had.has(m.uid) ? m : healedCopy(m))), pc: t.pc.map((m) => (had.has(m.uid) ? m : healedCopy(m))) }
     setTrainer(t)
     const b = battleRef.current
     setBattle(null)
@@ -684,7 +685,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
         // tiles made in the editor that do something when you step on them
         const trig = world.triggers?.get(Math.round(sy) * SIZE + Math.round(sx))
         if (trig) {
-          if (trig.type === 6) { void music.heal(); setTrainer({ ...trainerRef.current, team: trainerRef.current.team.map((m) => ({ ...m, hp: maxHp(m) })) }); say('Tu equipo se ha curado.') }
+          if (trig.type === 6) { void music.heal(); setTrainer({ ...trainerRef.current, team: trainerRef.current.team.map(healedCopy) }); say('Tu equipo se ha curado.') }
           else if (trig.type === 7 && trig.tx !== undefined && trig.ty !== undefined) { void music.playSfx('fld:KAIDAN'); handleRef.current?.teleport(trig.tx, trig.ty) }
           else if (trig.type === 8 && trig.text) say(trig.text)
         }
@@ -860,7 +861,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
               <span>You found:</span>
               {Object.entries(toastItems).map(([k, n]) => (
-                <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><ItemIcon name={k} size={24} /><span>{ITEMS[k]?.name ?? k} x{n}</span></span>
+                <span key={k} title={ITEMS[k]?.name ?? k} style={{ display: 'inline-flex', alignItems: 'center' }}><ItemIcon name={k} size={32} />{n > 1 && <small>×{n}</small>}</span>
               ))}
             </span>
           ) : toast}

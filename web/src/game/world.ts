@@ -1,7 +1,7 @@
 // The Battle Royale island: 5 x 5 real Pokémon White 2 map chunks (160 x 160 tiles) cut into a circle of 4 rings.
 // The ground, trees, water and tall grass come from the game file; this file adds rings, gyms, trainers and items.
 import { RULES, ringStartSecs, tournamentStart } from './rules'
-import { LEADERS } from '../data/leaders'
+import { EXTRA_LEADERS, LEADERS } from '../data/leaders'
 import { hash2, mulberry32, pick } from './rng'
 import type { PokeGroup } from '../world/events'
 
@@ -302,48 +302,48 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
     }
     return ok >= n * 0.8
   }
-  const usedLeaders = new Set<string>() // (the real gym leaders of the games, each in one gym only)
-  const dirs: Array<['N' | 'E' | 'S' | 'W', number, number]> = [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]
-  for (let ring = 1; ring <= 3; ring++) {
-    for (const [side, dx, dy] of dirs) {
-      let spot: { x: number; y: number } | null = null
-      for (let r = RING_INNER[ring - 1] + 4; r < RING_INNER[ring - 1] + 14 && !spot; r++) {
+  // Every ring (1 - 3) has two gyms, north and south, and two Pokémon Centers, east and west. In every match each ring gets ONE type (drawn from all 18, a different one
+  // for each ring, the same for everybody of the match): both of its gyms are of that type.
+  const ringTypes: PType[] = []
+  while (ringTypes.length < 3) { const t = pick(rng, TYPES as unknown as PType[]); if (!ringTypes.includes(t)) ringTypes.push(t) }
+  const usedLeaders = new Set<string>()
+  /** a leader of the type that has no gym yet: the Unova ones first, then real leaders of other games */
+  const leaderOf = (type: PType): string => {
+    for (const list of [LEADERS.filter((l) => l.type === type), EXTRA_LEADERS.filter((l) => l.type === type)]) {
+      const free = list.filter((l) => !usedLeaders.has(l.name))
+      if (free.length) { const l = pick(rng, free); usedLeaders.add(l.name); return l.name }
+    }
+    return 'Leader'
+  }
+  /** a free place for a building near the compass point (dx, dy) of a ring, with solid ground under it */
+  const buildingSpot = (ring: number, dx: number, dy: number): { x: number; y: number } | null => {
+    for (const strict of [true, false]) { // (no solid ground found: the nearest walkable tile)
+      for (let r = RING_INNER[ring - 1] + 4; r < RING_INNER[ring - 1] + 14; r++) {
         for (const off of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
           const x = Math.round(C + dx * r - 0.5 + (dy !== 0 ? off : 0))
           const y = Math.round(C + dy * r - 0.5 + (dx !== 0 ? off : 0))
-          if (inBounds(x, y) && walkable(x, y) && footOk(x, y)) { spot = { x, y }; break }
+          if (inBounds(x, y) && walkable(x, y) && (!strict || (walkable(x, y + 1) && footOk(x, y)))) return { x, y }
         }
       }
-      if (!spot) { // (no solid ground found: the old rule, the nearest walkable tile)
-        for (let r = RING_INNER[ring - 1] + 4; r < RING_INNER[ring - 1] + 14 && !spot; r++) for (const off of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
-          const x = Math.round(C + dx * r - 0.5 + (dy !== 0 ? off : 0)), y = Math.round(C + dy * r - 0.5 + (dx !== 0 ? off : 0))
-          if (inBounds(x, y) && walkable(x, y)) { spot = { x, y }; break }
-        }
-      }
+    }
+    return null
+  }
+  for (let ring = 1; ring <= 3; ring++) {
+    for (const [side, dy] of [['N', -1], ['S', 1]] as const) {
+      const spot = buildingSpot(ring, 0, dy)
       if (!spot) continue
       tiles[spot.y * SIZE + spot.x] = T.GymDoor
-      gyms.push({
-        id: `g${ring}${side}`, ring, side, x: spot.x, y: spot.y, doorX: spot.x, doorY: spot.y,
-        ...(() => { let l = pick(rng, LEADERS); for (let t = 0; t < 30 && usedLeaders.has(l.name); t++) l = pick(rng, LEADERS); usedLeaders.add(l.name); return { type: l.type, leader: l.name } })(),
-      })
+      const type = ringTypes[ring - 1]
+      gyms.push({ id: `g${ring}${side}`, ring, side, x: spot.x, y: spot.y, doorX: spot.x, doorY: spot.y, type, leader: leaderOf(type) })
     }
-  }
-
-  // a Pokémon Center in each ring (1 - 3), on the north-east: it heals your team, and it is where you wake up when your whole team has fainted in that ring
-  for (let ring = 1; ring <= 3 && RULES.centersOn > 0; ring++) {
-    let spot: { x: number; y: number } | null = null
-    // the north-east first, then around the ring (the walkable ground of a ring is not everywhere)
-    for (const deg of [0, 12, -12, 24, -24, 36, -36, 48, -48, 60, -60, 90, -90, 120, -120, 150, -150, 180]) {
-      const ang = ((-45 + deg) * Math.PI) / 180
-      for (let r = RING_INNER[ring - 1] + 6; r < RING_INNER[ring - 1] + 17 && !spot; r++) {
-        const x = Math.round(C + Math.cos(ang) * r - 0.5), y = Math.round(C + Math.sin(ang) * r - 0.5) // (the rings are circles: r is the distance from the centre)
-        if (inBounds(x, y) && walkable(x, y) && walkable(x, y + 1) && !gyms.some((g) => Math.abs(g.x - x) < 6 && Math.abs(g.y - y) < 6)) spot = { x, y }
-      }
-      if (spot) break
+    // the Pokémon Centers heal your team, and one of them is where you wake up when your whole team has fainted in that ring
+    for (const [side, dx] of [['E', 1], ['W', -1]] as const) {
+      if (RULES.centersOn <= 0) break
+      const spot = buildingSpot(ring, dx, 0)
+      if (!spot) continue
+      tiles[spot.y * SIZE + spot.x] = T.GymDoor
+      gyms.push({ id: `c${ring}${side}`, ring, side, x: spot.x, y: spot.y, doorX: spot.x, doorY: spot.y, type: 'Normal', leader: 'Enfermera Joy', center: true })
     }
-    if (!spot) continue
-    tiles[spot.y * SIZE + spot.x] = T.GymDoor
-    gyms.push({ id: `c${ring}`, ring, side: 'N', x: spot.x, y: spot.y, doorX: spot.x, doorY: spot.y, type: 'Normal', leader: 'Enfermera Joy', center: true })
   }
 
   const spawns: { x: number; y: number }[] = []
@@ -388,7 +388,7 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
     for (let cx = 0; cx * PICKUP_CELL < SIZE; cx++) {
       for (let tries = 0; tries < 40; tries++) {
         const x = cx * PICKUP_CELL + Math.floor(rng() * PICKUP_CELL), y = cy * PICKUP_CELL + Math.floor(rng() * PICKUP_CELL)
-        if (!inBounds(x, y) || !walkable(x, y) || ringAt(x, y) < 1 || gyms.some((g) => Math.abs(g.x - x) < 3 && Math.abs(g.y - y) < 3)) continue
+        if (!inBounds(x, y) || !walkable(x, y) || ringAt(x, y) < 1 || ringAt(x, y) > 3 /* (nothing lies at the peak) */ || gyms.some((g) => Math.abs(g.x - x) < 3 && Math.abs(g.y - y) < 3)) continue
         const ring = ringAt(x, y)
         pickups.push({ id: `p${ring}_${perRing[ring - 1]++}`, ring, x, y })
         break

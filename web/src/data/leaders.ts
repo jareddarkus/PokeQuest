@@ -27,4 +27,10 @@ export const LEADERS: LeaderDef[] = [
   { name: 'Colress', type: 'Steel', teams: [['Klink', 'Magnemite', 'Ferroseed'], ['Klang', 'Magneton', 'Ferroseed'], ['Klinklang', 'Magnezone', 'Ferrothorn']] },
   { name: 'Alder', type: 'Bug', teams: [['Larvesta', 'Karrablast', 'Tepig'], ['Larvesta', 'Shelmet', 'Pignite'], ['Volcarona', 'Accelgor', 'Escavalier']] },
 ]
+/** Real leaders of other Pokémon games, used when a ring's type has fewer than two Unova leaders (their team is picked from Pokémon of the type). */
+export const EXTRA_LEADERS: Array<{ name: string; type: PType }> = [
+  { name: 'Blaine', type: 'Fire' }, { name: 'Wattson', type: 'Electric' }, { name: 'Erika', type: 'Grass' }, { name: 'Koga', type: 'Poison' }, { name: 'Giovanni', type: 'Ground' },
+  { name: 'Falkner', type: 'Flying' }, { name: 'Sabrina', type: 'Psychic' }, { name: 'Brawly', type: 'Fighting' }, { name: 'Morty', type: 'Ghost' }, { name: 'Clair', type: 'Dragon' },
+  { name: 'Byron', type: 'Steel' }, { name: 'Brock', type: 'Rock' }, { name: 'Roxanne', type: 'Rock' }, { name: 'Valerie', type: 'Fairy' }, { name: 'Opal', type: 'Fairy' },
+]
 export const leaderDef = (name: string): LeaderDef | undefined => LEADERS.find((l) => l.name === name)

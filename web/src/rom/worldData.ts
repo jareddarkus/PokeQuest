@@ -1,11 +1,13 @@
 ﻿// The part of the Unova map that the game uses as its island. At import time we copy the needed map files out of the
 // player's game file into the player's browser storage; the game then builds its 3D world from those.
 import { NdsFile, parseNarc } from './nds'
-import { readModelName, readModels, readTexFile } from './nitro'
+import { decodeTexture, readModelName, readModels, readTexFile } from './nitro'
 import { BUILDING_PACKS_NARC, BUILDING_TEX_NARC, CENTER_MODEL, GYM_MODELS, choosePack, parsePack, readBuildingTable, type BuildingSpec } from './buildings'
 
 /** A block of n x n neighbouring map chunks (each 32 x 32 tiles) taken from the real Unova overworld grid. */
 export interface WorldWindow { x0: number; y0: number; n: number }
+/** the game's grey cobblestone ground and a rocky ground (the peak) */
+export const STONE_TEXTURES = ['o23_yuka_a_', 'h06iwa01']
 export const WORLD_WINDOW: WorldWindow = { x0: 20, y0: 5, n: 5 }
 
 export interface ChunkData { gx: number; gy: number; map: Uint8Array; texIndex: number }
@@ -17,6 +19,10 @@ export interface WorldData {
   buildings?: ChunkBuildings[]
   packs?: Record<number, { bld: Uint8Array; tex: Uint8Array }>
   anims?: Uint8Array[] // texture animation files (water ...), a/0/6/8
+  /** the map pictures of the four seasons (spring, summer, autumn, snowy winter) */
+  seasons?: Uint8Array[]
+  /** extra map picture files for pictures the island's own pieces do not have (the stone ground of the peak) */
+  extra?: Uint8Array[]
 }
 
 export async function extractWorldData(nds: NdsFile, win: WorldWindow, onProgress?: (t: string, done: number, total: number) => void): Promise<WorldData> {
@@ -66,6 +72,23 @@ export async function extractWorldData(nds: NdsFile, win: WorldWindow, onProgres
   for (const g of [...GYM_MODELS, CENTER_MODEL]) if (!usedPacks[g.pack] && packFiles[g.pack]) usedPacks[g.pack] = { bld: new Uint8Array(packFiles[g.pack]), tex: new Uint8Array(packTex[g.pack]) }
   let anims: Uint8Array[] = []
   try { anims = parseNarc(await nds.get('a/0/6/8')).map((f) => new Uint8Array(f)) } catch { /* no animations */ }
-  return { window: win, chunks, textures, buildings, packs: usedPacks, anims }
+  // The game keeps every outdoor picture set four times, one after the other: spring (2, 6, 10 ...), summer, autumn, winter. Spring to autumn: the first group;
+  // winter: the first set whose grass is really covered in snow. The stone ground: the first set that has that cobblestone.
+  const has = (i: number, name: string) => !!archiveNames[i]?.has(name)
+  const snowy = (i: number): boolean => {
+    const f = readTexFile(texFiles[i]), t = f?.texs.find((x) => x.name === 'grass01ax')
+    if (!f || !t) return false
+    const d = decodeTexture(t, f.pals.find((p) => p.name === 'grass01ax_pl') ?? f.pals[0])
+    let r = 0, g = 0, b = 0, n = 0
+    for (let k = 0; k < d.rgba.length; k += 4) if (d.rgba[k + 3] > 100) { r += d.rgba[k]; g += d.rgba[k + 1]; b += d.rgba[k + 2]; n++ }
+    return n > 0 && Math.min(r, g, b) / n > 225
+  }
+  let winter = -1
+  for (let i = 5; i < texFiles.length && winter < 0; i += 4) if (has(i, 'grass01ax') && has(i, 'ki02bx') && snowy(i)) winter = i
+  const seasonIds = [2, 3, 4, winter >= 0 ? winter : 5]
+  const seasons = seasonIds.every((i) => has(i, 'grass01ax')) ? seasonIds.map((i) => new Uint8Array(texFiles[i])) : []
+  const stoneSets = [...new Set(STONE_TEXTURES.map((name) => archiveNames.findIndex((s) => !!s?.has(name))))].filter((i) => i >= 0)
+  const extra = stoneSets.map((i) => new Uint8Array(texFiles[i]))
+  return { window: win, chunks, textures, buildings, packs: usedPacks, anims, seasons, extra }
 }
 

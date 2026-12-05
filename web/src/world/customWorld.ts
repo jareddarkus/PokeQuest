@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { applyClip } from '../rom/mapModel'
 import type { BuiltWorld } from '../rom/chunkWorld'
 import { C, RADIUS, SIZE, T } from '../game/world'
+import { softPaths } from '../game/meadow'
 import type { GameEvent, PokeGroup } from './events'
 
 /** How high one height step is (tiles). */
@@ -37,6 +38,8 @@ export interface CustomWorld {
   objects: PlacedObject[]
   /** the ring walls of the Battle Royale (blocked tiles between the rings) are added by the game */
   barriers: boolean
+  /** the four quarters of the island are the four seasons (spring north east, then clockwise summer, autumn, winter) */
+  seasons?: boolean
   nextId: number
   /** things that happen on tiles (trainers, gyms, signs ...) */
   events: GameEvent[]
@@ -50,6 +53,12 @@ export interface CustomWorld {
 
 export const DEFAULT_TEXTURE = 'grass01ax'
 export const CLIFF_TEXTURE = 'yamagake01'
+/** a tile painted with this picture is part of a path: it is drawn as ground with the game's soft sand path over it */
+export const PATH_TEXTURE = 'michi03a'
+/** the two worn colours at the edge of a path in each season */
+const PATH_RIMS: Array<[number[], number[]]> = [[[0.60, 0.66, 0.46], [0.78, 0.72, 0.52]], [[0.50, 0.68, 0.56], [0.74, 0.74, 0.56]], [[0.74, 0.66, 0.34], [0.84, 0.72, 0.44]], [[0.80, 0.84, 0.82], [0.88, 0.86, 0.78]]]
+/** which season a tile is in: 0 spring (north east), 1 summer (south east), 2 autumn (south west), 3 winter (north west) */
+export const seasonAt = (x: number, z: number): number => (x + 0.5 >= C ? (z + 0.5 < C ? 0 : 1) : z + 0.5 >= C ? 2 : 3)
 
 /** A new world: a grass island inside the sea. */
 export function emptyWorld(): CustomWorld {
@@ -80,7 +89,7 @@ const unb64 = (s: string): Uint8Array => { const t = atob(s); const a = new Uint
 
 export function encodeWorld(cw: CustomWorld): string {
   return JSON.stringify({
-    v: 1, name: cw.name, tex: cw.tex, barriers: cw.barriers, nextId: cw.nextId, objects: cw.objects, events: cw.events, groups: cw.groups, rules: cw.rules, enc: b64(cw.enc),
+    v: 1, name: cw.name, tex: cw.tex, barriers: cw.barriers, seasons: cw.seasons, nextId: cw.nextId, objects: cw.objects, events: cw.events, groups: cw.groups, rules: cw.rules, enc: b64(cw.enc),
     tile: b64(new Uint8Array(cw.tile.buffer, cw.tile.byteOffset, cw.tile.byteLength)), kind: b64(cw.kind), level: b64(new Uint8Array(cw.level.buffer, cw.level.byteOffset, cw.level.byteLength)),
   })
 }
@@ -92,7 +101,7 @@ export function decodeWorld(text: string): CustomWorld | null {
     const tile = unb64(j.tile), kind = unb64(j.kind), level = unb64(j.level)
     if (kind.length !== SIZE * SIZE || level.length !== SIZE * SIZE || tile.length !== SIZE * SIZE * 2) return null
     return {
-      v: 1, name: String(j.name ?? 'Mi mundo'), tex: Array.isArray(j.tex) ? j.tex.map(String) : [], barriers: !!j.barriers, nextId: Number(j.nextId) || 1,
+      v: 1, name: String(j.name ?? 'Mi mundo'), tex: Array.isArray(j.tex) ? j.tex.map(String) : [], barriers: !!j.barriers, seasons: !!j.seasons, nextId: Number(j.nextId) || 1,
       objects: Array.isArray(j.objects) ? j.objects : [], events: Array.isArray(j.events) ? j.events : [], groups: Array.isArray(j.groups) ? j.groups : [], rules: j.rules && typeof j.rules === 'object' ? j.rules : undefined,
       enc: typeof j.enc === 'string' && unb64(j.enc).length === SIZE * SIZE ? unb64(j.enc) : new Uint8Array(SIZE * SIZE),
       tile: new Uint16Array(tile.buffer.slice(tile.byteOffset, tile.byteOffset + tile.byteLength)), kind, level: new Int8Array(level.buffer.slice(level.byteOffset, level.byteOffset + level.byteLength)),
@@ -146,6 +155,10 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
   const mesh = (g: THREE.BufferGeometry, mat: THREE.Material) => { const m = new THREE.Mesh(g, mat); m.frustumCulled = false; group.add(m); return m }
   const green = (r: number, gr: number, b: number) => gr - 0.6 * (r + b) / 2
   const texOf = (name: string): THREE.DataTexture | null => built.textureNamed(name, true, name === DEFAULT_TEXTURE ? green : undefined)
+  const SEASONS = cw.seasons ? [0, 1, 2, 3] : [-1]
+  const sOf = (x: number, z: number) => (cw.seasons ? seasonAt(x, z) : -1)
+  /** a picture in the season of a place (-1 = no seasons) */
+  const pic = (season: number, name: string): THREE.DataTexture | null => (season >= 0 ? built.seasonTexture(season, name, name === DEFAULT_TEXTURE) : null) ?? texOf(name)
   const matFor = (t: THREE.Texture | null, fallback: number): THREE.MeshBasicMaterial => {
     const m = new THREE.MeshBasicMaterial({ map: t ?? undefined, color: t ? 0xffffff : fallback, side: THREE.DoubleSide, alphaTest: 0.4, transparent: true })
     applyClip(m, built.uniforms)
@@ -154,9 +167,11 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
   const lv = (i: number) => (cw.kind[i] === T.Water ? 0 : cw.level[i])
   const topY = (i: number) => (cw.kind[i] === T.Water ? built.waterY : heightOf(built, cw.level[i]))
 
-  const byTex = new Map<number, Geo>()
+  const byTex = new Map<string, Geo>() // (key: season : picture)
   const walls = geo(), banks = geo()
   const tall: number[] = []
+  const pathMask = new Uint8Array(SIZE * SIZE)
+  const pathTiles: number[] = []
   for (let z = 0; z < SIZE; z++) {
     for (let x = 0; x < SIZE; x++) {
       const i = z * SIZE + x
@@ -164,8 +179,10 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
       built.height[i] = topY(i)
       if (cw.kind[i] === T.Water || opts.only === 'objects') continue
       const y = topY(i)
-      const ti = cw.tile[i]
-      const g = byTex.get(ti) ?? byTex.set(ti, geo()).get(ti)!
+      let ti = cw.tile[i]
+      if (ti && cw.tex[ti - 1] === PATH_TEXTURE && cw.kind[i] === T.Grass) { pathMask[i] = 255; pathTiles.push(i); ti = 0 } // (ground, with the path laid over it)
+      const key = `${sOf(x, z)}:${ti}`
+      const g = byTex.get(key) ?? byTex.set(key, geo()).get(key)!
       quad(g, [[x, y, z], [x + 1, y, z], [x + 1, y, z + 1], [x, y, z + 1]], [[0, 0], [1, 0], [1, 1], [0, 1]])
       if (cw.kind[i] === T.Tall) tall.push(i)
       // walls where the next tile is lower or is water
@@ -181,33 +198,42 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
           : dz === 1 ? [[x, lowY, z + 1], [x + 1, lowY, z + 1], [x + 1, y, z + 1], [x, y, z + 1]]
           : [[x + 1, lowY, z], [x, lowY, z], [x, y, z], [x + 1, y, z]]
         for (const q of p) { q[0] -= dx * 0.002; q[2] -= dz * 0.002 } // (a hair inside its own tile: the shrinking circle cuts tile by tile, and a wall exactly on the line would be counted with the neighbour)
-        quad(!out && cw.kind[ni] === T.Water ? banks : walls, p, [[0, 0], [1, 0], [1, -h / 2], [0, -h / 2]].map(([u, v]) => [u, -v]))
+        quad(!out && cw.kind[ni] === T.Water && h < 1 ? banks : walls, p, [[0, 0], [1, 0], [1, -h / 2], [0, -h / 2]].map(([u, v]) => [u, -v]))
       }
     }
   }
-  if (opts.only !== 'objects') for (const [ti, g] of byTex) mesh(toGeometry(g), matFor(texOf(ti ? cw.tex[ti - 1] : DEFAULT_TEXTURE) ?? texOf(DEFAULT_TEXTURE), 0x59b84a))
+  if (opts.only !== 'objects') for (const [key, g] of byTex) { const [s, ti] = key.split(':').map(Number); mesh(toGeometry(g), matFor(pic(s, ti ? cw.tex[ti - 1] : DEFAULT_TEXTURE) ?? texOf(DEFAULT_TEXTURE), 0x59b84a)) }
+  if (opts.only !== 'objects') for (const s of SEASONS) {
+    const some = pathTiles.filter((i) => sOf(i % SIZE, (i / SIZE) | 0) === s)
+    if (some.length) group.add(softPaths(built, pathMask, some, (i) => topY(i), PATH_RIMS[Math.max(0, s)]))
+  }
   if (walls.idx.length && opts.only !== 'objects') mesh(toGeometry(walls), matFor(texOf(CLIFF_TEXTURE), 0x8a6a3a))
   if (banks.idx.length && opts.only !== 'objects') mesh(toGeometry(banks), matFor(built.textureNamed('sea_jimen', true, (r, g, b) => r + g - 2 * b - Math.abs(r - 220) * 0.2), 0xe8d890))
 
   // tall grass: the game's three leaf pictures one above the other
-  if (tall.length && opts.only !== 'objects') {
-    const flat = (tex: THREE.Texture | null, dy: number) => {
+  if (tall.length && opts.only !== 'objects') for (const s of SEASONS) {
+    const some = tall.filter((i) => sOf(i % SIZE, (i / SIZE) | 0) === s)
+    if (!some.length) continue
+    const flat = (name: string, dy: number) => {
+      const tex = (s >= 0 ? built.seasonTexture(s, name, true) : null) ?? built.textureNamed(name, true, green)
       const m = matFor(tex, 0x2a8a3a)
-      const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m, tall.length)
+      const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m, some.length)
       const m4 = new THREE.Matrix4()
-      tall.forEach((i, k) => { m4.makeTranslation((i % SIZE) + 0.5, topY(i) + dy, ((i / SIZE) | 0) + 0.5); im.setMatrixAt(k, m4) })
+      some.forEach((i, k) => { m4.makeTranslation((i % SIZE) + 0.5, topY(i) + dy, ((i / SIZE) | 0) + 0.5); im.setMatrixAt(k, m4) })
       im.frustumCulled = false
       group.add(im)
     }
-    flat(built.textureNamed('kusa_ec3', true, green), 0.125); flat(built.textureNamed('kusa_ec2', true, green), 0.375); flat(built.textureNamed('kusa_ec1', true, green), 0.5)
+    flat('kusa_ec3', 0.125); flat('kusa_ec2', 0.375); flat('kusa_ec1', 0.5)
   }
 
   const blocked = new Uint8Array(SIZE * SIZE)
   const holders = new Map<number, THREE.Group>()
   if (opts.only !== 'ground') {
-    const pines = cw.objects.filter((o) => o.kind === 'pine')
-    if (pines.length) {
-      const side = built.textureNamed('ki02ax', false), crown = built.textureNamed('ki02bx', false), base = built.textureNamed('ki02c', false), tip = built.textureNamed('ki02dx', false)
+    for (const s of SEASONS) {
+      const pines = cw.objects.filter((o) => o.kind === 'pine' && sOf(Math.round(o.x - 1), Math.round(o.z - 1)) === s)
+      if (!pines.length) continue
+      const treePic = (name: string) => (s >= 0 ? built.seasonTexture(s, name, false) : null) ?? built.textureNamed(name, false)
+      const side = treePic('ki02ax'), crown = treePic('ki02bx'), base = treePic('ki02c'), tip = treePic('ki02dx')
       const mSide = geo(), mCrown = geo(), mBase = geo(), mTip = geo()
       for (const o of pines) {
         const x = Math.round(o.x - 1), z = Math.round(o.z - 1) // a pine is 2 x 2 tiles

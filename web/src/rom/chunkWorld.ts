@@ -22,6 +22,8 @@ export interface BuiltWorld {
   textureNamed: (name: string, repeat: boolean, score?: (r: number, g: number, b: number) => number) => THREE.DataTexture | null
   /** the names of all the map pictures the game file gave us (for the world editor's palette) */
   textureNames: () => string[]
+  /** a map picture in one of the seasons (0 spring, 1 summer, 2 autumn, 3 winter); null when the game file's copy has none */
+  seasonTexture: (season: number, name: string, repeat: boolean) => THREE.DataTexture | null
   /** the building packs: how many models each has (for the world editor's palette) */
   packModels: () => Array<{ pack: number; count: number }>
   /** 1 = a path tile of the meadow (set by game/meadow.ts) */
@@ -267,7 +269,8 @@ export function buildChunkWorld(data: WorldData): BuiltWorld {
     const key = `${name}|${repeat ? 1 : 0}`
     if (named.has(key)) return named.get(key)!
     let best: { d: ReturnType<typeof decodeTexture>; sc: number } | null = null
-    for (const raw of Object.values(data.textures)) {
+    const own = Object.values(data.textures)
+    for (const raw of own.some((f) => readTexFile(f)?.texs.some((x) => x.name === name)) ? own : data.extra ?? []) {
       const t = readTexFile(raw)
       const r = t?.texs.find((x) => x.name === name)
       if (!t || !r) continue
@@ -293,6 +296,26 @@ export function buildChunkWorld(data: WorldData): BuiltWorld {
   }
   if (import.meta.env.DEV) (globalThis as { __pqTex?: () => string[] }).__pqTex = () => [...new Set(Object.values(data.textures).flatMap((raw) => readTexFile(raw)?.texs.map((x) => x.name) ?? []))]
   const textureNames = () => [...new Set(Object.values(data.textures).flatMap((raw) => readTexFile(raw)?.texs.map((x) => x.name) ?? []))].sort()
+  const seasonNamed = new Map<string, THREE.DataTexture | null>()
+  const seasonTexture = (season: number, name: string, repeat: boolean): THREE.DataTexture | null => {
+    const key = `${season}|${name}|${repeat ? 1 : 0}`
+    if (seasonNamed.has(key)) return seasonNamed.get(key)!
+    const raw = data.seasons?.[season]
+    const t = raw ? readTexFile(raw) : null
+    const r = t?.texs.find((x) => x.name === name)
+    let out: THREE.DataTexture | null = null
+    if (t && r) {
+      const d = decodeTexture(r, t.pals.find((p) => p.name === `${name}_pl`) ?? t.pals.find((p) => p.name === name) ?? t.pals[0])
+      out = new THREE.DataTexture(new Uint8Array(d.rgba), d.width, d.height, THREE.RGBAFormat)
+      out.wrapS = out.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
+      out.magFilter = THREE.NearestFilter; out.minFilter = THREE.NearestFilter
+      out.colorSpace = THREE.SRGBColorSpace
+      out.flipY = false
+      out.needsUpdate = true
+    }
+    seasonNamed.set(key, out)
+    return out
+  }
   const packModels = () => Object.keys(data.packs ?? {}).map((k) => { const raw = data.packs?.[Number(k)]; const parsed = raw ? parsePack(raw.bld) : null; return { pack: Number(k), count: parsed ? parsed.models.length : 0 } })
-  return { group, size, ground, height, waterY, uniforms, makeBuilding, textureNamed, textureNames, packModels, bridge, solid, topTex, chunkInfo: data }
+  return { group, size, ground, height, waterY, uniforms, makeBuilding, textureNamed, textureNames, seasonTexture, packModels, bridge, solid, topTex, chunkInfo: data }
 }

@@ -105,12 +105,14 @@ export class BattleSession {
     this.applyHp(this.battle.p1.pokemon as never, this.team1)
     this.applyHp(this.battle.p2.pokemon as never, this.team2)
     this.applyPp(this.battle.p1.pokemon as never)
+    this.applyStatus(this.battle.p1.pokemon as never, this.team1)
+    this.applyStatus(this.battle.p2.pokemon as never, this.team2)
     this.battle.sendUpdates()
     // the first "switch in" lines were written with full HP: correct the bars
     const fix: BattleEvent[] = []
     for (const [side, list] of [['p1', this.battle.p1.active], ['p2', this.battle.p2.active]] as const) {
-      const a = list[0] as { name: string; hp: number; maxhp: number } | undefined
-      if (a) fix.push({ kind: 'hp', side, uid: a.name, hp: a.hp, maxHp: a.maxhp })
+      const a = list[0] as { name: string; hp: number; maxhp: number; status: string } | undefined
+      if (a) fix.push({ kind: 'hp', side, uid: a.name, hp: a.hp, maxHp: a.maxhp, status: a.status || undefined })
     }
     this.emit(fix)
   }
@@ -123,6 +125,16 @@ export class BattleSession {
       const m = this.team1.find((q) => q.uid === p.name)
       if (!m?.pp) continue
       m.moves.forEach((_, j) => { const slot = p.moveSlots[j]; if (slot && m.pp![j] !== undefined) slot.pp = Math.max(0, Math.min(slot.maxpp, m.pp![j])) })
+    }
+  }
+
+  /** a status condition from an earlier battle is still there */
+  private applyStatus(list: Array<{ name: string; status: string; statusState: Record<string, unknown> }>, team: Mon[]) {
+    for (const p of list) {
+      const m = team.find((q) => q.uid === p.name)
+      if (!m?.status) continue
+      p.status = m.status
+      p.statusState = { id: m.status, target: p, effectOrder: 0, ...(m.status === 'slp' ? { time: 2, startTime: 2 } : m.status === 'tox' ? { stage: 0 } : {}) }
     }
   }
 
@@ -406,9 +418,9 @@ export class BattleSession {
 
   /** copy the final HP of every Pokémon back to our own records */
   syncBack() {
-    for (const p of this.battle.p1.pokemon as Array<{ name: string; hp: number; moveSlots: Array<{ pp: number }> }>) {
+    for (const p of this.battle.p1.pokemon as Array<{ name: string; hp: number; status: string; moveSlots: Array<{ pp: number }> }>) {
       const m = this.team1.find((q) => q.uid === p.name)
-      if (m) { m.hp = Math.max(0, p.hp); m.pp = m.moves.map((_, j) => p.moveSlots[j]?.pp ?? 0) }
+      if (m) { m.hp = Math.max(0, p.hp); m.pp = m.moves.map((_, j) => p.moveSlots[j]?.pp ?? 0); m.status = p.hp > 0 && p.status ? p.status : undefined }
     }
   }
 

@@ -247,8 +247,6 @@ function ringEdges(inside: (x: number, y: number) => boolean): number[][] {
 export function buildPathLayer(world: World, built: BuiltWorld): THREE.Object3D {
   const g = new THREE.Group()
   const hm = meadowHeight(built)
-  const sandy = (r: number, gr: number, b: number) => r + gr - 2 * b - Math.abs(r - 220) * 0.2
-  const sand = built.textureNamed('michi01b', false, sandy)
   const pm = built.pathMask
   const mask = new Uint8Array(SIZE * SIZE)
   const tiles: number[] = []
@@ -259,6 +257,15 @@ export function buildPathLayer(world: World, built: BuiltWorld): THREE.Object3D 
   }
   for (const i of world.carved ?? []) if (!mask[i] && world.tiles[i] === T.Grass && ringAt(i % SIZE, (i / SIZE) | 0) >= 2) { mask[i] = 255; tiles.push(i) }
   if (!tiles.length) return g
+  g.add(softPaths(built, mask, tiles, (i) => (dist(i % SIZE, (i / SIZE) | 0) < RING_INNER[0] ? built.height[i] : hm)))
+  return g
+}
+
+/** The soft path picture over some tiles (`mask`: 255 = path tile). `rim` = the two worn colours at its edge (the ground around decides them). */
+export function softPaths(built: BuiltWorld, mask: Uint8Array, tiles: number[], yOf: (i: number) => number, rim: [number[], number[]] = [[0.60, 0.66, 0.46], [0.78, 0.72, 0.52]]): THREE.Object3D {
+  const g = new THREE.Group()
+  const sand = built.textureNamed('michi01b', false, (r, gr, b) => r + gr - 2 * b - Math.abs(r - 220) * 0.2)
+  const vec = (c: number[]) => `vec3(${c.map((v) => v.toFixed(3)).join(', ')})`
   const maskTex = new THREE.DataTexture(mask, SIZE, SIZE, THREE.RedFormat, THREE.UnsignedByteType)
   maskTex.magFilter = THREE.LinearFilter; maskTex.minFilter = THREE.LinearFilter; maskTex.needsUpdate = true
   if (sand) { sand.wrapS = THREE.RepeatWrapping; sand.wrapT = THREE.RepeatWrapping; sand.magFilter = THREE.NearestFilter; sand.minFilter = THREE.NearestFilter; sand.needsUpdate = true }
@@ -280,18 +287,17 @@ export function buildPathLayer(world: World, built: BuiltWorld): THREE.Object3D 
         'if (pqE < 0.30) discard;',
         'vec3 pqSand = texture2D(uSand, fract(vWPos.xz)).rgb;',
         'vec3 pqCol = pqSand;',
-        'if (pqE < 0.40) pqCol = vec3(0.60, 0.66, 0.46);',
-        'else if (pqE < 0.50) pqCol = mix(vec3(0.78, 0.72, 0.52), pqSand, 0.4);',
+        `if (pqE < 0.40) pqCol = ${vec(rim[0])};`,
+        `else if (pqE < 0.50) pqCol = mix(${vec(rim[1])}, pqSand, 0.4);`,
         'diffuseColor = vec4(pqCol, 1.0);',
       ].join('\n'))
   }
-  mat.customProgramCacheKey = () => 'pq-path-layer'
+  mat.customProgramCacheKey = () => `pq-path-layer-${rim.join()}`
   // every path tile gets a quad of 3 x 3 tiles (the soft rim reaches outside the tile); where they overlap every pixel comes out the same
   const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(3, 3).rotateX(-Math.PI / 2), mat, tiles.length)
   const m4 = new THREE.Matrix4()
   tiles.forEach((i, k) => {
-    const d = dist(i % SIZE, (i / SIZE) | 0)
-    m4.makeTranslation((i % SIZE) + 0.5, (d < RING_INNER[0] ? built.height[i] : hm) + 0.012, ((i / SIZE) | 0) + 0.5)
+    m4.makeTranslation((i % SIZE) + 0.5, yOf(i) + 0.012, ((i / SIZE) | 0) + 0.5)
     im.setMatrixAt(k, m4)
   })
   im.frustumCulled = false
