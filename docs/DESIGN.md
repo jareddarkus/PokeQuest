@@ -592,3 +592,6 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 ## Round 49
 - Starting bag: 20 Poké Balls, 10 Great Balls, 5 Ultra Balls (defaults in `rules.ts` AND the owner's `config` row).
 - FRIENDLY BATTLES: click a player (map or chat) → "Friendly battle" → they accept or decline (messages `fr-req/fr-ok/fr-no/fr-cancel`). Same host/guest duel code, with healed copies of both teams; nothing counts (no elimination, win count, exp, items or HP change), and it can be left at any time. Not offered at the peak or during the tournament. Tested with two browser tabs bridged by a BroadcastChannel, never with two real accounts.
+
+## Round 50
+- Flat world (data only, SQL): pines in groves (229; rows every 3 tiles so there is always a way through) and more tall grass (4719 tiles). Checked: each ring is one connected piece and can be walked all the way round.
