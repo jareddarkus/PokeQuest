@@ -709,6 +709,25 @@ export default function GameView3D(props: Props) {
         return { x: (v.x * 0.5 + 0.5) * rect.width + rect.left, y: (-v.y * 0.5 + 0.5) * rect.height + rect.top }
       },
       removePickup: (id) => { removed.add(id); const s = pickupSprites.get(id); if (s) s.visible = false; const h = pickupShadows.get(id); if (h) h.visible = false },
+      // the closest tile (walking there from x, y, in the same ring) that is out of reach of every trainer's eyes: trainers see 4 tiles ahead, turn and walk, so more than 5 tiles away from each
+      hiddenSpot: (x, y) => {
+        const watchers = npcs.filter((n) => !n.defeated && !n.spec.swim)
+        const hidden = (tx: number, ty: number) => tileAt(world, tx, ty) !== T.GymDoor && watchers.every((n) => Math.max(Math.abs(n.x - tx), Math.abs(n.y - ty)) > 5)
+        const ring = ringAt(x, y)
+        const seen = new Set<number>([y * SIZE + x])
+        const queue = [{ x, y }]
+        for (let i = 0; i < queue.length && i < 6000; i++) {
+          const c = queue[i]
+          if (hidden(c.x, c.y)) return c
+          for (let d = 0; d < 4; d++) {
+            const nx = c.x + DX[d], ny = c.y + DY[d]
+            if (!inBounds(nx, ny) || seen.has(ny * SIZE + nx) || ringAt(nx, ny) !== ring || !walkableFor(world, nx, ny, null) || !levelOk(c.x, c.y, nx, ny)) continue
+            seen.add(ny * SIZE + nx)
+            queue.push({ x: nx, y: ny })
+          }
+        }
+        return { x, y }
+      },
       defeatNpc: (id) => { const n = npcs.find((q) => q.spec.id === id); if (n) n.defeated = true },
       setPaused: (p) => { paused = p },
       setNpcFreeze: (id) => { for (const n of npcs) n.frozen = id !== null && n.spec.id === id },

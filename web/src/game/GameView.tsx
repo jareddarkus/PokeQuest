@@ -46,6 +46,8 @@ export interface GameHandle {
   defeatNpc: (id: string) => void
   setPaused: (p: boolean) => void
   setNpcFreeze: (id: string | null) => void
+  /** the nearest tile to (x, y) that no trainer can see (3D view only) */
+  hiddenSpot?: (x: number, y: number) => { x: number; y: number }
   /** a speech bubble (a picture of the game's emotes) above a player's head for a moment; id null = you */
   showEmote: (id: string | null, idx: number) => void
   /** where, in pixels of the game picture, the top of a trainer (or of a tile: `npc` = null) is right now, or null when it is out of view */

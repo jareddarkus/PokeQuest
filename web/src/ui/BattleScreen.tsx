@@ -970,14 +970,15 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
     const team = t.team.map((m) => playerTeam.find((p) => p.uid === m.uid) ?? m)
     let working = team.map((m) => ({ ...m }))
 
-    if (winner === 'p1') {
-      if (kind !== 'wild') { music.stop(); void music.playSfx('win') }
+    if (winner === 'p1' && kind !== 'wild') { music.stop(); void music.playSfx('win') }
+    {
       // (the experience was already given after every foe; what is left: the gains go into the team, then Pokémon that grew a level may evolve)
+      // the gains are kept however the battle ends (a lost battle must not take back levels that were already shown); only a win evolves
       for (let i = 0; i < working.length; i++) {
         const g = gains.current.get(working[i].uid)
         if (!g) continue
         let upd: Mon = { ...g.mon, hp: Math.min(maxHp(g.mon), Math.max(0, working[i].hp) + (working[i].hp > 0 ? g.grown : 0)) }
-        if (leveled.current.has(upd.uid)) {
+        if (winner === 'p1' && leveled.current.has(upd.uid)) {
           const to = levelEvolution(upd)
           if (to) {
             await say(`What? ${upd.species} is evolving!`, 900)

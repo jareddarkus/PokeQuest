@@ -363,8 +363,12 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
     else if (world.triggers) { // (a world of the editor: its healing tiles are the centers)
       for (const [key, v] of world.triggers) { if (v.type !== 6) continue; const hx = key % SIZE, hy = Math.floor(key / SIZE); if (ringAt(hx, hy) === ring) { target = { x: hx, y: hy + 1 }; break } }
     }
-    if (target) { handleRef.current?.teleport(target.x, target.y); say(`You blacked out! You woke up at the Pokémon Center of ring ${ring}.`) }
-    else say('You blacked out! Your Pokémon were healed.')
+    const from = target ?? pos
+    if (from) { // never wake up where a trainer can see you
+      const spot = handleRef.current?.hiddenSpot?.(Math.round(from.x), Math.round(from.y)) ?? from
+      if (target || spot.x !== from.x || spot.y !== from.y) handleRef.current?.teleport(spot.x, spot.y)
+    }
+    say(target ? `You blacked out! You woke up at the Pokémon Center of ring ${ring}.` : 'You blacked out! Your Pokémon were healed.')
   }
 
   if (import.meta.env.DEV) { (globalThis as { __pqElim?: unknown }).__pqElim = () => { eliminatedRef.current = true; setElimWhy('wipe'); setEliminated(true) }; (globalThis as { __pqAnn?: unknown }).__pqAnn = (a: Announcement) => showAnnRef.current(a) } // developer hooks
@@ -418,6 +422,9 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
       return
     }
     const before = trainerRef.current
+    const had = new Set([...before.team, ...before.pc].map((m) => m.uid))
+    // after a battle you won (or a catch) the whole team is as new: HP, PP and status; so is the Pokémon you just caught, wherever it went
+    if (outcome === 'win' || outcome === 'caught') t = { ...t, team: t.team.map(healedCopy), pc: t.pc.map((m) => (had.has(m.uid) ? m : healedCopy(m))) }
     setTrainer(t)
     const b = battleRef.current
     setBattle(null)
@@ -432,7 +439,6 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
       capturedCount.current += 1
       announceRef.current({ k: 'catch', a: username ?? '', first: capturedCount.current === 1 })
       say('Gotcha! The Pokémon joined you (see Team or PC).')
-      const had = new Set([...before.team, ...before.pc].map((m) => m.uid))
       const c = [...t.team, ...t.pc].find((m) => !had.has(m.uid))
       if (c) setCaughtMon(c) // its summary window, like the game after a catch
     }
@@ -742,7 +748,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
         busy={busyMapFn}
         events={events}
         handleRef={handleRef}
-        paused={panel !== null || battle !== null || waiting || speech !== null || eliminated || menuOpen}
+        paused={panel !== null || battle !== null || waiting || speech !== null || eliminated || menuOpen || flyOpen || pmenu !== null || cardOf !== null || trade !== null || tradeAsk !== null || caughtMon !== null || champion !== null}
         spectate={eliminated && !champion ? spectatePos : undefined}
         fighting={fightingNow}
         nameColor={colorOf}
