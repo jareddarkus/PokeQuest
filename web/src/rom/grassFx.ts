@@ -57,6 +57,25 @@ export function loadGrassSway(): Promise<GrassSway | null> {
   return swayCache
 }
 
+/** The game's fallen leaves (file 96 of the effects archive, "ochiba_e1"): one 32 x 32 picture with four leaves, 16 x 16 each. */
+let leafCache: Promise<HTMLCanvasElement | null> | null = null
+export function loadLeafPicture(): Promise<HTMLCanvasElement | null> {
+  if (leafCache) return leafCache
+  leafCache = (async () => {
+    try {
+      const narc = await loadEffectsNarc()
+      const file = narc?.[96]
+      const t = file ? readTexFile(file) : null
+      if (!t || !t.texs[0]) return null
+      const d = decodeTexture(t.texs[0], t.pals[0])
+      const c = document.createElement('canvas'); c.width = d.width; c.height = d.height
+      c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(d.rgba), d.width, d.height), 0, 0)
+      return c
+    } catch { return null }
+  })()
+  return leafCache
+}
+
 /**
  * The game's own character shadow (file 47 of the effects archive, model "kage"): a 16 x 16 picture with a 14 x 9 pixel ellipse, drawn on a flat square one tile wide
  * with a see-through polygon (alpha 19 / 31). Returns the picture as a canvas, or null when the game file is not there.

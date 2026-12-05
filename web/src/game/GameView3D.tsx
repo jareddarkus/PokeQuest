@@ -10,6 +10,8 @@ import { CENTER_MODEL, GYM_MODELS } from '../rom/buildings'
 import { addNoGrass, animatedTextures } from '../rom/mapModel'
 import { buildPathLayer } from './meadow'
 import { buildShore } from './shore'
+import { makeLeaves } from './leaves'
+import { seasonAt } from '../world/customWorld'
 import { valueAt } from '../rom/texanim'
 import { safeTileFor, type GameEvents, type GameHandle, type OtherPlayer } from './GameView'
 import { hash2 } from './rng'
@@ -335,24 +337,25 @@ export default function GameView3D(props: Props) {
       ballMat.transparent = true
       ballMat.needsUpdate = true
     }
+    const leaves = makeLeaves(scene) // leaves blowing around while you walk, in the colours of the season
+    if (import.meta.env.DEV) (globalThis as { __pqLeaves?: unknown }).__pqLeaves = leaves
     const pickupSprites = new Map<string, THREE.Sprite>()
     const pickupShadows = new Map<string, THREE.Mesh>()
-    // an item lying in tall grass is drawn ON TOP of the leaves (otherwise the three leaf layers cover it and only a red sliver shows)
-    const ballMatTop = ballMat.clone()
-    ballMatTop.depthTest = false
+    // A ball lies on the ground: characters (drawn after it) are always over it and it writes no depth, so it can never cover them; walls and buildings in front of it hide it.
+    ballMat.depthWrite = false
     for (const pk of world.pickups) {
       const inGrass = world.tiles[pk.y * SIZE + pk.x] === T.Tall
-      const s = new THREE.Sprite(inGrass ? ballMatTop : ballMat)
+      const s = new THREE.Sprite(ballMat)
       s.center.set(0.5, 0.1)
       const bs = ballImg ? ballImg.width / 16 : 0.5 // the picture is drawn at its real size: 16 pixels = one tile
       s.scale.set(bs, bs, 1)
-      s.renderOrder = inGrass ? 6 : 3
+      s.renderOrder = 2 // (after the ground and the shadows, before every character)
       s.position.set(pk.x + 0.5, heightAt(pk.x + 0.5, pk.y + 0.5) + 0.05, pk.y + 0.5)
       scene.add(s)
       const psh = makeShadow(scene, 1.0) // the ball on the ground has a little shadow under it (a little towards the camera so it shows under the ball)
       psh.position.set(pk.x + 0.5, heightAt(pk.x + 0.5, pk.y + 0.5) + 0.04, pk.y + 0.62)
       pickupShadows.set(pk.id, psh)
-      s.userData = { tx: pk.x, ty: pk.y, bs, sand: world.tiles[pk.y * SIZE + pk.x] === T.Sand }
+      s.userData = { tx: pk.x, ty: pk.y, bs, sand: world.tiles[pk.y * SIZE + pk.x] === T.Sand, inGrass }
       pickupSprites.set(pk.id, s)
     }
 
@@ -461,7 +464,7 @@ export default function GameView3D(props: Props) {
       const sides: Dir[] = dir === 0 || dir === 3 ? [1, 2] : [0, 3]
       for (const d of [...sides, opposite, dir]) {
         const nx = x + DX[d], ny = y + DY[d]
-        if (isWalkable(world, nx, ny) && !world.pickups.some((q) => q.x === nx && q.y === ny)) return { x: nx, y: ny }
+        if (isWalkable(world, nx, ny) && Math.abs(built.height[ny * SIZE + nx] - built.height[y * SIZE + x]) <= 1 && !world.pickups.some((q) => q.x === nx && q.y === ny)) return { x: nx, y: ny } // (on ground, at the same height)
       }
       return { x, y }
     }
@@ -655,8 +658,16 @@ export default function GameView3D(props: Props) {
     let paused = false
     const held = new Set<string>()
 
+    /** wherever a jump is sent to (a Center, a gym's lift, the storm, flying): never onto water, a tree or a wall - the nearest tile one can stand on */
+    const onGround = (x: number, y: number): { x: number; y: number } => {
+      const tx = Math.round(x), ty = Math.round(y)
+      for (let r = 0; r < 24; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === r && isWalkable(world, tx + dx, ty + dy)) return { x: tx + dx, y: ty + dy }
+      }
+      return { x: tx, y: ty }
+    }
     const handle: GameHandle = {
-      teleport: (x, y) => { alert = null; if (bubble) bubble.visible = false; /* (a "!" that was on its way ends with the jump) */ me.x = x; me.y = y; me.fromX = x; me.fromY = y; me.t = 1; const f1 = followerSpot(x, y, me.dir); fol.x = f1.x; fol.y = f1.y; fol.fromX = f1.x; fol.fromY = f1.y; fol.t = 1 },
+      teleport: (toX, toY) => { const { x, y } = onGround(toX, toY); alert = null; if (bubble) bubble.visible = false; /* (a "!" that was on its way ends with the jump) */ me.x = x; me.y = y; me.fromX = x; me.fromY = y; me.t = 1; const f1 = followerSpot(x, y, me.dir); fol.x = f1.x; fol.y = f1.y; fol.fromX = f1.x; fol.fromY = f1.y; fol.t = 1 },
       getPos: () => ({ x: me.x, y: me.y, dir: me.dir }),
       showEmote,
       screenOf: (npc, tx, ty) => {
@@ -959,11 +970,12 @@ export default function GameView3D(props: Props) {
         for (const [id, sp] of pickupSprites) { const u = sp.userData as { tx: number; ty: number }; const gone = removed.has(id) || dist(u.tx, u.ty) > rad; sp.visible = !gone; const h = pickupShadows.get(id); if (h) h.visible = !gone }
       }
       for (const sp of pickupSprites.values()) {
-        const u = sp.userData as { tx: number; ty: number; bs: number; sand: boolean }
+        const u = sp.userData as { tx: number; ty: number; bs: number; sand: boolean; inGrass: boolean }
         if (!sp.visible || u.sand || Math.abs(u.tx - me.x) > 16 || Math.abs(u.ty - me.y) > 16) continue
         sp.scale.set(u.bs, u.bs, 1)
-        place(sp, camera, u.tx + 0.5, heightAt(u.tx + 0.5, u.ty + 0.5) + 0.12, u.ty + 0.5)
+        place(sp, camera, u.tx + 0.5, heightAt(u.tx + 0.5, u.ty + 0.5) + 0.12, u.ty + 0.5, u.inGrass ? 1.1 : 0.45) // (in tall grass: lifted over the three leaf layers)
       }
+      leaves.update(dt, me.t < 1 && !paused && !p.paused, px + 0.5, ph, py + 0.5, ringAt(me.x, me.y) === 4 ? -1 : world.seasons ? seasonAt(me.x, me.y) : 1) // (none on the stone of the peak)
       // the follower (an error here must never stop the game: the follower is simply dropped)
       const fs = p.follower
       try {

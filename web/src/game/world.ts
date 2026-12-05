@@ -99,6 +99,8 @@ export interface World {
   carved?: number[]
   /** made in the world editor (its own ground, not the real map) */
   custom?: boolean
+  /** the four quarters of the island are the four seasons */
+  seasons?: boolean
 }
 
 /** Distance of a tile's centre from the centre of the island: the island and its rings are circles, drawn tile by tile (pixel-art circles). */
@@ -360,13 +362,15 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
     }
   }
 
+  /** under or right around a gym or a Pokémon Center (their buildings are up to 15 wide and 10 deep, north of the door): nothing and nobody is put there */
+  const byBuilding = (x: number, y: number) => gyms.some((g) => Math.abs(g.x - x) <= 9 && y >= g.y - 11 && y <= g.y + 2)
   const freeTile = (ring: number): { x: number; y: number } => {
     for (let tries = 0; tries < 800; tries++) {
       const lo = ring === 4 ? 2 : RING_INNER[ring - 1] + 2
       const hi = ring === 1 ? RADIUS - 4 : RING_INNER[ring - 2] - 3
       const r = lo + rng() * (hi - lo)
       const { x, y } = ringPoint(r, rng())
-      if (inBounds(x, y) && walkable(x, y) && !gyms.some((g) => Math.abs(g.x - x) < 3 && Math.abs(g.y - y) < 3)) return { x, y }
+      if (inBounds(x, y) && walkable(x, y) && !byBuilding(x, y)) return { x, y }
     }
     return spawns[0] ?? { x: C, y: C }
   }
@@ -393,7 +397,8 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
     for (let cx = 0; cx * PICKUP_CELL < SIZE; cx++) {
       for (let tries = 0; tries < 40; tries++) {
         const x = cx * PICKUP_CELL + Math.floor(rng() * PICKUP_CELL), y = cy * PICKUP_CELL + Math.floor(rng() * PICKUP_CELL)
-        if (!inBounds(x, y) || !walkable(x, y) || ringAt(x, y) < 1 || ringAt(x, y) > 3 /* (nothing lies at the peak) */ || gyms.some((g) => Math.abs(g.x - x) < 3 && Math.abs(g.y - y) < 3)) continue
+        if (!inBounds(x, y) || !walkable(x, y) || ringAt(x, y) < 1 || ringAt(x, y) > 3 /* (nothing lies at the peak) */ || byBuilding(x, y)) continue
+        if ([1, 2].some((k) => inBounds(x, y + k) && tiles[(y + k) * SIZE + x] === T.Tree)) continue // (never hidden behind a tree: the camera looks from the south)
         const ring = ringAt(x, y)
         pickups.push({ id: `p${ring}_${perRing[ring - 1]++}`, ring, x, y })
         break

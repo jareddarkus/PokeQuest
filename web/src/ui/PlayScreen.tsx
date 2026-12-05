@@ -1010,6 +1010,7 @@ export default function PlayScreen(props: Props) {
         built.uniforms.uHide.value = 9999
         const vis = buildCustomVisuals(custom, built)
         world = generateWorld(seed, built.ground, { barriers: custom.barriers, custom: true })
+        world.seasons = !!custom.seasons
         applyCustomEvents(world, custom)
         built.group.add(vis.group)
       } else {

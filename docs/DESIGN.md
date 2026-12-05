@@ -605,3 +605,9 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 ## Round 52
 - Shadows were invisible everywhere: character shadows had opacity 0.4 under an alphaTest of 0.5 (all pixels discarded); building shadow pieces (`h_kage`, `shadow`; alpha 32-96/255) were cut by the 0.4 alphaTest in `mapModel.ts`. Both fixed - keep alphaTest below the opacity.
 - Gym buildings: both gyms of a ring use the same building (`Gym.look`), every ring a clearly different one (`GYM_LOOKS` in `rom/buildings.ts`; the tiny c13 hut is no longer used).
+
+## Round 53
+- Balls on the ground: drawn before characters with no depth write (they can never cover a player or follower; buildings in front hide them); in tall grass lifted over the leaf layers. No more `depthTest:false` (that drew them over everything).
+- Pickups and trainers keep clear of buildings (±9 wide, 11 north); pickups never right behind a tree. Checked: all reachable.
+- `game/leaves.ts`: the game's fallen-leaf picture (effects file 96) blows past while walking, tinted per season; none at the peak.
+- `handle.teleport` snaps to the nearest walkable tile; the follower is only placed on walkable ground at the same height.
