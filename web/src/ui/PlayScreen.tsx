@@ -936,7 +936,7 @@ export default function PlayScreen(props: Props) {
         built.group.clear()
         built.uniforms.uHide.value = 9999
         const vis = buildCustomVisuals(custom, built)
-        world = generateWorld(seed, built.ground, { barriers: custom.barriers })
+        world = generateWorld(seed, built.ground, { barriers: custom.barriers, clearFoot: true })
         applyCustomEvents(world, custom)
         built.group.add(vis.group)
       } else {

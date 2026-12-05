@@ -229,7 +229,7 @@ export function connectRings(tiles: Uint8Array, debug?: unknown[]): number[] {
   return carved
 }
 
-export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers?: boolean; connect?: boolean; height?: Float32Array } = {}): World {
+export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers?: boolean; connect?: boolean; height?: Float32Array; clearFoot?: boolean } = {}): World {
   const rng = mulberry32(seed)
   const tiles = new Uint8Array(ground)
 
@@ -297,6 +297,7 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
     for (let ty = y - 6; ty < y; ty++) for (let tx = x - 5; tx <= x + 5; tx++) {
       n++
       if (!inBounds(tx, ty) || tiles[ty * SIZE + tx] === T.Water) continue
+      if (opts.clearFoot && tiles[ty * SIZE + tx] === T.Tree) return false // (a world of the editor: a gym never stands in a wall of trees)
       if (opts.height && Math.abs(opts.height[ty * SIZE + tx] - h0) > 2.5) continue
       ok++
     }
