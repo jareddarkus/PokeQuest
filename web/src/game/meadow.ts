@@ -207,32 +207,36 @@ function groundMat(tex: THREE.Texture | null, color: number, built: BuiltWorld):
   return m
 }
 
-/** A flat square strip (x0..x1, z0..z1) at height y with the picture repeating every 4 tiles. */
-function strip(pos: number[], uv: number[], idx: number[], x0: number, x1: number, z0: number, z1: number, y: number): void {
-  // (cut into squares of about one tile: the ground that sinks into the sea at the edge of the island bends vertex by vertex, so long quads would tilt the whole ring)
-  const nx = Math.max(1, Math.ceil(x1 - x0)), nz = Math.max(1, Math.ceil(z1 - z0))
-  for (let j = 0; j < nz; j++) {
-    for (let i = 0; i < nx; i++) {
-      const xa = x0 + ((x1 - x0) * i) / nx, xb = x0 + ((x1 - x0) * (i + 1)) / nx, za = z0 + ((z1 - z0) * j) / nz, zb = z0 + ((z1 - z0) * (j + 1)) / nz
-      const b = pos.length / 3
-      pos.push(xa, y, za, xb, y, za, xb, y, zb, xa, y, zb)
-      uv.push(xa / 4, za / 4, xb / 4, za / 4, xb / 4, zb / 4, xa / 4, zb / 4)
-      idx.push(b, b + 1, b + 2, b, b + 2, b + 3)
-    }
-  }
-}
-/** A square ring of flat ground from ring distance a to b (four strips). */
-function squareRing(a: number, b: number, y: number): THREE.BufferGeometry {
+/** A ring of flat ground: every tile whose distance from the centre is in (a, b], with the picture repeating every 4 tiles. */
+function tileRing(a: number, b: number, y: number): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], idx: number[] = []
-  strip(pos, uv, idx, C - b, C + b, C - b, C - a, y) // north
-  strip(pos, uv, idx, C - b, C + b, C + a, C + b, y) // south
-  strip(pos, uv, idx, C - b, C - a, C - a, C + a, y) // west
-  strip(pos, uv, idx, C + a, C + b, C - a, C + a, y) // east
+  for (let z = 0; z < SIZE; z++) for (let x = 0; x < SIZE; x++) {
+    const d = dist(x, z)
+    if (d <= a || d > b) continue
+    const v = pos.length / 3
+    pos.push(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1)
+    uv.push(x / 4, z / 4, (x + 1) / 4, z / 4, (x + 1) / 4, (z + 1) / 4, x / 4, (z + 1) / 4)
+    idx.push(v, v + 2, v + 1, v, v + 3, v + 2)
+  }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   g.setIndex(idx)
   return g
+}
+
+/** The tile edges between the tiles that are `inside` and their neighbours that are not: [x0, z0, x1, z1, inner tile x, inner z, outer x, outer z]. */
+function ringEdges(inside: (x: number, y: number) => boolean): number[][] {
+  const out: number[][] = []
+  for (let z = 0; z < SIZE; z++) for (let x = 0; x < SIZE; x++) {
+    if (!inside(x, z)) continue
+    const e = 0.002 // (a hair inside its own tile: the shrinking circle cuts tile by tile)
+    if (!inside(x, z - 1)) out.push([x, z + e, x + 1, z + e, x, z, x, z - 1])
+    if (!inside(x, z + 1)) out.push([x, z + 1 - e, x + 1, z + 1 - e, x, z, x, z + 1])
+    if (!inside(x - 1, z)) out.push([x + e, z, x + e, z + 1, x, z, x - 1, z])
+    if (!inside(x + 1, z)) out.push([x + 1 - e, z, x + 1 - e, z + 1, x, z, x + 1, z])
+  }
+  return out
 }
 
 /**
@@ -305,19 +309,17 @@ export function buildMeadowVisuals(world: World, built: BuiltWorld, extra: numbe
   const sand = built.textureNamed('sea_jimen', true, sandy)
   const leaf1 = built.textureNamed('kusa_ec1', true, green), leaf2 = built.textureNamed('kusa_ec2', true, green), leaf3 = built.textureNamed('kusa_ec3', true, green)
   const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, y = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.frustumCulled = false; g.add(m) }
-  mesh(squareRing(RING_INNER[0] - 0.2, RADIUS - BEACH, hm), groundMat(grass, 0x59b84a, built))
-  mesh(squareRing(RADIUS - BEACH, RADIUS + 1.2, hm + 0.001), groundMat(sand, 0xe8d890, built))
+  mesh(tileRing(RING_INNER[0] - 0.2, RADIUS - BEACH, hm), groundMat(grass, 0x59b84a, built))
+  mesh(tileRing(RADIUS - BEACH, RADIUS, hm + 0.001), groundMat(sand, 0xe8d890, built))
   { // the beach is a raised plate: a skirt of sand goes down from its edge to the sea bed, so that nothing but sand is seen under the edge of the beach
     const pos: number[] = [], uv: number[] = [], idx: number[] = []
-    const o = RADIUS + 1.2, top = hm + 0.001, bot = built.waterY - 0.15
-    const wall = (x0: number, z0: number, x1: number, z1: number) => {
+    const top = hm + 0.001, bot = built.waterY - 0.15
+    for (const [x0, z0, x1, z1] of ringEdges((x, z) => dist(x, z) <= RADIUS)) {
       const b = pos.length / 3
       pos.push(x0, top, z0, x1, top, z1, x1, bot, z1, x0, bot, z0)
-      const len = Math.hypot(x1 - x0, z1 - z0)
-      uv.push(0, 0, len / 4, 0, len / 4, (top - bot) / 4, 0, (top - bot) / 4)
+      uv.push(0, 0, 0.25, 0, 0.25, (top - bot) / 4, 0, (top - bot) / 4)
       idx.push(b, b + 1, b + 2, b, b + 2, b + 3)
     }
-    wall(C - o, C - o, C + o, C - o); wall(C - o, C + o, C + o, C + o); wall(C - o, C - o, C - o, C + o); wall(C + o, C - o, C + o, C + o)
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx)
     const m = groundMat(sand, 0xe8d890, built); m.side = THREE.DoubleSide
@@ -406,22 +408,13 @@ export function buildMeadowVisuals(world: World, built: BuiltWorld, extra: numbe
   const hAt = (fx: number, fz: number): number => built.height[Math.max(0, Math.min(SIZE - 1, Math.floor(fz))) * SIZE + Math.max(0, Math.min(SIZE - 1, Math.floor(fx)))]
   for (const b of RING_INNER.slice(0, 3)) {
     const pos: number[] = [], uv: number[] = [], idx: number[] = []
-    const r = b - 0.5, lean = 1.0
-    const quad = (x0: number, z0: number, x1: number, z1: number, nx: number, nz: number) => {
-      // the wall runs from (x0,z0) to (x1,z1) on the square of half-size r; (nx,nz) points outwards
-      const sample = (x: number, z: number, out: number) => hAt(x + nx * out, z + nz * out)
-      const top0 = sample(x0, z0, -1.6) + 0.1, top1 = sample(x1, z1, -1.6) + 0.1
-      const bot0 = sample(x0, z0, 1.6) - 0.6, bot1 = sample(x1, z1, 1.6) - 0.6
+    for (const [x0, z0, x1, z1, ix, iz, ox, oz] of ringEdges((x, z) => dist(x, z) < b)) {
+      if (world.tiles[iz * SIZE + ix] === T.Water || world.tiles[oz * SIZE + ox] === T.Water) continue // (no cliff walls standing in the middle of a lake)
+      const top = hAt(ix + 0.5, iz + 0.5) + 0.1, bot = hAt(ox + 0.5, oz + 0.5) - 0.6
       const v = pos.length / 3
-      pos.push(x0, top0, z0, x1, top1, z1, x1 + nx * lean, bot1, z1 + nz * lean, x0 + nx * lean, bot0, z0 + nz * lean)
-      uv.push(0, top0 / 2, 1, top1 / 2, 1, bot1 / 2, 0, bot0 / 2) // one picture per tile along and per two tiles of height
+      pos.push(x0, top, z0, x1, top, z1, x1, bot, z1, x0, bot, z0)
+      uv.push(0, top / 2, 1, top / 2, 1, bot / 2, 0, bot / 2) // one picture per tile along and per two tiles of height
       idx.push(v, v + 1, v + 2, v, v + 2, v + 3)
-    }
-    for (let k = -b; k < b; k++) {
-      quad(C + k, C - r, C + k + 1, C - r, 0, -1) // north
-      quad(C + k, C + r, C + k + 1, C + r, 0, 1) // south
-      quad(C - r, C + k, C - r, C + k + 1, -1, 0) // west
-      quad(C + r, C + k, C + r, C + k + 1, 1, 0) // east
     }
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))

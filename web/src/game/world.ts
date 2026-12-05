@@ -94,27 +94,26 @@ export interface World {
   groups?: Map<number, PokeGroup>
   /** tiles that were blocked (trees, rocks, water ...) and were turned into ground so that every ring can be walked all the way round */
   carved?: number[]
+  /** made in the world editor (its own ground, not the real map) */
+  custom?: boolean
 }
 
-/** Distance from the centre in whole TILES, square rings (the island is a tile-based mountain of squares, not circles). */
+/** Distance of a tile's centre from the centre of the island: the island and its rings are circles, drawn tile by tile (pixel-art circles). */
 export function dist(x: number, y: number): number {
-  return Math.max(Math.abs(x + 0.5 - C), Math.abs(y + 0.5 - C))
+  return Math.hypot(x + 0.5 - C, y + 0.5 - C)
 }
 
-/** The tile at square-ring distance r from the centre, in the same direction as tile (x, y). */
-export function squareTile(x: number, y: number, r: number): { x: number; y: number } {
+/** The tile at ring distance r from the centre, in the same direction as tile (x, y). */
+export function ringTile(x: number, y: number, r: number): { x: number; y: number } {
   const dx = x + 0.5 - C, dy = y + 0.5 - C
-  const m = Math.max(Math.abs(dx), Math.abs(dy)) || 1
-  return { x: Math.round(C + (dx / m) * r - 0.5), y: Math.round(C + (dy / m) * r - 0.5) }
+  const m = Math.hypot(dx, dy) || 1
+  return { x: Math.round(C + (dx * r) / m - 0.5), y: Math.round(C + (dy * r) / m - 0.5) }
 }
 
-/** A tile on the square ring at distance r; u (0..1) goes once round it. */
+/** The tile at ring distance r, a fraction u (0 - 1) of the way round the circle (0 = north west, going clockwise). */
 export function ringPoint(r: number, u: number): { x: number; y: number } {
-  const side = Math.min(3, Math.floor(u * 4)), t = u * 4 - side
-  const o = (t * 2 - 1) * r
-  const px = side === 0 ? o : side === 1 ? r : side === 2 ? -o : -r
-  const py = side === 0 ? -r : side === 1 ? o : side === 2 ? r : -o
-  return { x: Math.round(C + px - 0.5), y: Math.round(C + py - 0.5) }
+  const a = (u - 0.375) * Math.PI * 2
+  return { x: Math.round(C + Math.cos(a) * r - 0.5), y: Math.round(C + Math.sin(a) * r - 0.5) }
 }
 
 /** 1 = outer ring ... 4 = the peak. Returns 0 outside the island. */
@@ -229,7 +228,7 @@ export function connectRings(tiles: Uint8Array, debug?: unknown[]): number[] {
   return carved
 }
 
-export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers?: boolean; connect?: boolean; height?: Float32Array; clearFoot?: boolean } = {}): World {
+export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers?: boolean; connect?: boolean; height?: Float32Array; custom?: boolean } = {}): World {
   const rng = mulberry32(seed)
   const tiles = new Uint8Array(ground)
 
@@ -296,8 +295,8 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
     const h0 = opts.height ? opts.height[y * SIZE + x] : 0
     for (let ty = y - 6; ty < y; ty++) for (let tx = x - 5; tx <= x + 5; tx++) {
       n++
+      if (opts.custom && inBounds(tx, ty) && (tiles[ty * SIZE + tx] === T.Tree || tiles[ty * SIZE + tx] === T.Water)) return false // (a world of the editor: a gym never stands in trees or water)
       if (!inBounds(tx, ty) || tiles[ty * SIZE + tx] === T.Water) continue
-      if (opts.clearFoot && tiles[ty * SIZE + tx] === T.Tree) return false // (a world of the editor: a gym never stands in a wall of trees)
       if (opts.height && Math.abs(opts.height[ty * SIZE + tx] - h0) > 2.5) continue
       ok++
     }
@@ -337,8 +336,7 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
     for (const deg of [0, 12, -12, 24, -24, 36, -36, 48, -48, 60, -60, 90, -90, 120, -120, 150, -150, 180]) {
       const ang = ((-45 + deg) * Math.PI) / 180
       for (let r = RING_INNER[ring - 1] + 6; r < RING_INNER[ring - 1] + 17 && !spot; r++) {
-        const m = Math.max(Math.abs(Math.cos(ang)), Math.abs(Math.sin(ang))) // (the rings are SQUARES: r is the square-ring distance, so every center really lies inside its own ring)
-        const x = Math.round(C + (Math.cos(ang) * r) / m - 0.5), y = Math.round(C + (Math.sin(ang) * r) / m - 0.5)
+        const x = Math.round(C + Math.cos(ang) * r - 0.5), y = Math.round(C + Math.sin(ang) * r - 0.5) // (the rings are circles: r is the distance from the centre)
         if (inBounds(x, y) && walkable(x, y) && walkable(x, y + 1) && !gyms.some((g) => Math.abs(g.x - x) < 6 && Math.abs(g.y - y) < 6)) spot = { x, y }
       }
       if (spot) break
@@ -426,7 +424,7 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
       const x = i % SIZE, y = (i / SIZE) | 0
       if (inBounds(x - 1, y) && inBounds(x + 1, y) && inBounds(x, y - 1) && inBounds(x, y + 1) && lake[i - 1] && lake[i + 1] && lake[i - SIZE] && lake[i + SIZE] && ringAt(x, y) > 0) deep.push(i)
     }
-    const want = Math.min(8, Math.floor(deep.length / 6))
+    const want = opts.custom ? 0 : Math.min(8, Math.floor(deep.length / 6))
     const used: number[] = []
     for (let k = 0; k < want && deep.length; k++) {
       let spot = -1
@@ -445,7 +443,7 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
 
   void hash2
   if (opts.connect) carved.push(...connectRings(tiles)) // (again at the end: the gym buildings can cut a way that was open before)
-  return { seed, tiles, gyms, npcs, pickups, spawns, lake, carved }
+  return { seed, tiles, gyms, npcs, pickups, spawns, lake, carved, custom: !!opts.custom }
 }
 
 // ---------------------------------------------------------------- the collapsing island

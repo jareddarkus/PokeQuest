@@ -582,3 +582,9 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 - No walking while any window is open. After a blackout you wake up more than 5 tiles away from every trainer.
 - "Flat world" in world slot 2 (made once with SQL, editable in the World Builder): flat grass, tall-grass patches, a 2-tile pine wall between rings, the game's own gyms/trainers/items. It is the active world. Gym buildings are kept clear of tree walls in editor worlds.
 - Open: "make the rings better" — waiting for the owner to say what.
+
+## Round 48
+- The island and its rings are CIRCLES again, tile by tile (pixel-art): `dist()` = distance from the centre, `ringTile`/`ringPoint` follow the circle; the sinking cut is per tile (`TILE_D` in `rom/mapModel.ts`), no sloping edge any more.
+- `game/shore.ts`: one shader sheet draws the game's sand bed + foam next to ANY water (island edge, ring channels, shrinking water).
+- Flat world rebuilt (SQL, slot 2): 3-tile water channels between the rings with 1-tile sand banks, natural tall grass, 124 scattered pines (never touching each other), clear ground around the gyms, no swimmers.
+- Rule: after any map change send the owner a top-down picture of the whole map.

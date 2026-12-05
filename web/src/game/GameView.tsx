@@ -3,7 +3,7 @@ import { drawCharacter, randomLook, shade, type Look } from './character'
 import { hash2 } from './rng'
 import type { Settings } from './settings'
 import {
-  C, DX, DY, RING_INNER, SIZE, T, TYPE_COLOR, collapseRadius, dist, isWalkable, ringAt, squareTile, tileAt, type Dir, type NpcSpec,
+  C, DX, DY, RING_INNER, SIZE, T, TYPE_COLOR, collapseRadius, dist, isWalkable, ringAt, ringTile, tileAt, type Dir, type NpcSpec,
   type World,
 } from './world'
 
@@ -100,7 +100,7 @@ export function safeTileFor(world: World, x: number, y: number, elapsedSec: numb
   for (let r = Math.max(1, targetR); r >= 1; r--) {
     for (const off of [0, 1, -1, 2, -2]) {
       const rr = r + off
-      const { x: px, y: py } = squareTile(x, y, rr)
+      const { x: px, y: py } = ringTile(x, y, rr)
       if (isWalkable(world, px, py) && tileAt(world, px, py) !== T.GymDoor) return { x: px, y: py, ring: ringAt(px, py) }
     }
   }

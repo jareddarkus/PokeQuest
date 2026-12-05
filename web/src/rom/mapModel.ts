@@ -48,8 +48,9 @@ export const animatedTextures: Array<{ tex: THREE.Texture; anim: MatAnim }> = []
 
 const textureCache = new WeakMap<object, Map<string, THREE.Texture>>()
 
-const SINK0 = 'transformed.y -= smoothstep(uCut - 1.2, uCut, pqd0) * 2.0;\n'
-const SINK1 = '#ifdef PQ_UNIT\nfloat pqDs = max(abs(pqc.x - uCenter.x), abs(pqc.y - uCenter.y));\nvPqGone = step(uCut - 0.65, pqDs);\n#elif defined(USE_INSTANCING)\nvec3 pqWc = (modelMatrix * (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0))).xyz;\nfloat pqDs = max(abs(pqWc.x - uCenter.x), abs(pqWc.z - uCenter.y));\nvPqGone = step(uCut - 0.65, pqDs);\n#else\nfloat pqDs = max(abs(vWPos.x - uCenter.x), abs(vWPos.z - uCenter.y));\nvPqGone = 0.0;\ntransformed.y -= smoothstep(uCut - 1.2, uCut, pqDs) * 2.0;\n#endif\n' // (a whole tree (attribute "pqc") and pictures drawn as copies - leaves, paths - do not sink: they are simply gone a little before the ground dips; the ground bends vertex by vertex)
+/** how far the TILE that holds a point is from the centre: the island is cut tile by tile, so its circle is a pixel-art one */
+const TILE_D = (p: string) => `length(floor(${p}) + 0.5 - uCenter)`
+const SINK1 = '#ifdef PQ_UNIT\nvPqGone = step(uCut, length(pqc - uCenter));\n#elif defined(USE_INSTANCING)\nvec3 pqWc = (modelMatrix * (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0))).xyz;\nvPqGone = step(uCut, ' + TILE_D('pqWc.xz') + ');\n#else\nvPqGone = 0.0;\n#endif\n' // (a whole tree (attribute "pqc") and pictures drawn as copies - leaves, paths - go as one piece)
 /** Lets a material of ours disappear with the collapsing island and glow red before it falls (same as the map). */
 export function applyClip(mat: THREE.Material, clip: ClipUniforms): void {
   mat.onBeforeCompile = (shader) => {
@@ -57,7 +58,7 @@ export function applyClip(mat: THREE.Material, clip: ClipUniforms): void {
     shader.uniforms.uCenter = clip.uCenter
     shader.uniforms.uTime = clip.uTime
     shader.uniforms.uWarn = clip.uWarn
-    // the ground that is about to fall sinks into the sea first (the last 2.5 tiles before the cut slope down under the water)
+    // what the sea has taken is not drawn (its shore is drawn by game/shore.ts)
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', SINK1 + '#include <project_vertex>').replace('#include <common>', '#include <common>\nuniform float uCut;\nuniform vec2 uCenter;\n#ifdef PQ_UNIT\nattribute vec2 pqc;\n#endif\nvarying float vPqGone;')
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
@@ -65,7 +66,7 @@ export function applyClip(mat: THREE.Material, clip: ClipUniforms): void {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 pqP = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\npqP = instanceMatrix * pqP;\n#endif\nvWPos = (modelMatrix * pqP).xyz;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vPqGone;\nuniform float uCut;\nuniform vec2 uCenter;\nuniform float uTime;\nuniform float uWarn;')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nfloat pqD = max(abs(vWPos.x - uCenter.x), abs(vWPos.z - uCenter.y));\nif (pqD > uCut || vPqGone > 0.5) discard;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nfloat pqD = ' + TILE_D('vWPos.xz') + ';\nif (pqD > uCut || vPqGone > 0.5) discard;')
       .replace('#include <dithering_fragment>', 'if (uWarn > 0.5 && pqD > uCut - 1.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.2, 0.2), 0.35 + 0.15 * sin(uTime * 8.0));\n#include <dithering_fragment>')
   }
   mat.customProgramCacheKey = () => 'pq-clip-ours'
@@ -133,13 +134,12 @@ export function buildModelObject(model: Model, tex: NonNullable<ReturnType<typeo
         shader.uniforms.uWarn = clip.uWarn
         shader.uniforms.uHide = hide ? clip.uHide : { value: 9999 }
         shader.uniforms.uLift = hide ? clip.uLift : { value: 0 }
-        shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', SINK0 + '#include <project_vertex>').replace('#include <common>', '#include <common>\nuniform float uCut;')
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uLift;\nuniform vec2 uCenter;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;\nfloat pqd0 = max(abs(vWPos.x - uCenter.x), abs(vWPos.z - uCenter.y));\ntransformed.y += uLift * ((1.0 - smoothstep(59.0, 60.0, pqd0)) + (1.0 - smoothstep(39.0, 40.0, pqd0)) + (1.0 - smoothstep(19.0, 20.0, pqd0)));')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;\nfloat pqd0 = length(vWPos.xz - uCenter);\ntransformed.y += uLift * ((1.0 - smoothstep(59.0, 60.0, pqd0)) + (1.0 - smoothstep(39.0, 40.0, pqd0)) + (1.0 - smoothstep(19.0, 20.0, pqd0)));')
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uCut;\nuniform vec2 uCenter;\nuniform float uTime;\nuniform float uWarn;\nuniform float uHide;\nuniform sampler2D uNoGrass;')
-          .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nfloat pqD = max(abs(vWPos.x - uCenter.x), abs(vWPos.z - uCenter.y));\nif (pqD > uCut || pqD > uHide) discard;' + (grassPic ? '\nif (texture2D(uNoGrass, (floor(vWPos.xz) + 0.5) / 160.0).r > ' + (grassPic === 1 ? '0.1' : '0.9') + ') discard;' : ''))
+          .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nfloat pqD = ' + TILE_D('vWPos.xz') + ';\nif (pqD > uCut || pqD > uHide) discard;' + (grassPic ? '\nif (texture2D(uNoGrass, (floor(vWPos.xz) + 0.5) / 160.0).r > ' + (grassPic === 1 ? '0.1' : '0.9') + ') discard;' : ''))
           .replace('#include <dithering_fragment>', 'if (uWarn > 0.5 && pqD > uCut - 1.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.2, 0.2), 0.35 + 0.15 * sin(uTime * 8.0));\n#include <dithering_fragment>')
       }
       mat.customProgramCacheKey = () => (grassPic === 1 ? 'pq-clip-grass' : grassPic === 2 ? 'pq-clip-decor' : 'pq-clip')

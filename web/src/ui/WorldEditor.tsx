@@ -267,12 +267,10 @@ function Editor({ built, initial, initialActive, slot, onExit, onPlay }: { built
     scene.add(sea)
     // the limits of the Battle Royale: where the shrinking circle starts (red) and the rings: 1|2 (orange), 2|3 (yellow), 3|peak (green)
     const rings = new THREE.Group()
-    const ringBand = (half: number, color: number) => {
-      const y = built.waterY + 0.9, w = 0.45, a = SIZE / 2 - half, b = SIZE / 2 + half, pos: number[] = []
-      const q = (x0: number, z0: number, x1: number, z1: number) => pos.push(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z0, x1, y, z1, x0, y, z1)
-      q(a - w, a - w, b + w, a + w); q(a - w, b - w, b + w, b + w); q(a - w, a + w, a + w, b - w); q(b - w, a + w, b + w, b - w)
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    const ringBand = (r: number, color: number) => {
+      const g = new THREE.RingGeometry(r - 0.45, r + 0.45, 160).rotateX(-Math.PI / 2)
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide }))
+      m.position.set(SIZE / 2, built.waterY + 0.9, SIZE / 2)
       m.renderOrder = 998; m.frustumCulled = false
       rings.add(m)
     }

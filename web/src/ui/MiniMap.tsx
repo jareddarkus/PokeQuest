@@ -41,7 +41,7 @@ export default function MiniMap({ world, getMe, others, radius, collapseOn, mobi
       const k = c.width / SIZE
       if (collapseOn && radius < 78) { // the part of the island that is still left
         ctx.strokeStyle = '#ff3030'; ctx.lineWidth = 2
-        ctx.strokeRect((C - radius) * k, (C - radius) * k, radius * 2 * k, radius * 2 * k)
+        ctx.beginPath(); ctx.arc(C * k, C * k, radius * k, 0, Math.PI * 2); ctx.stroke()
       }
       for (const o of others()) { // the other players: a dot in their colour of this match (the one of their name in the chat) with a white border
         ctx.fillStyle = colorOf ? colorOf(o.name) : dotColor(o.name); ctx.beginPath(); ctx.arc((o.x + 0.5) * k, (o.y + 0.5) * k, Math.max(2.5, k * 1.6), 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.stroke()

@@ -16,7 +16,7 @@ import { ITEMS, startingBag, rollPickup } from '../data/items'
 import ItemIcon from './ItemIcon'
 import { createMon, maxHp, newUid, type Mon } from '../data/dex'
 import {
-  C, NEVER_CARVE, collapseInfo, dist, squareTile, RADIUS, RING_INNER, SIZE, T, collapseRadius, generateWorld, isWalkable, ringAt, type Dir, type World,
+  C, NEVER_CARVE, collapseInfo, dist, ringTile, RADIUS, RING_INNER, SIZE, T, collapseRadius, generateWorld, isWalkable, ringAt, type Dir, type World,
 } from '../game/world'
 import BattleScreen, { CHAR_MS, TypedText, type BattleKind, type BattleOutcome, type PvpLink } from './BattleScreen'
 import { addGrassOnly, setNoGrass } from '../rom/mapModel'
@@ -335,7 +335,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
     for (let r = base; r > 0; r--) {
       for (const off of [0, 1, -1, 2, -2, 3, -3]) {
         const rr = r + off
-        const { x: px, y: py } = squareTile(x, y, rr)
+        const { x: px, y: py } = ringTile(x, y, rr)
         if (isWalkable(world, px, py) && world.tiles[py * SIZE + px] !== T.GymDoor) return { x: px, y: py }
       }
     }
@@ -936,7 +936,7 @@ export default function PlayScreen(props: Props) {
         built.group.clear()
         built.uniforms.uHide.value = 9999
         const vis = buildCustomVisuals(custom, built)
-        world = generateWorld(seed, built.ground, { barriers: custom.barriers, clearFoot: true })
+        world = generateWorld(seed, built.ground, { barriers: custom.barriers, custom: true })
         applyCustomEvents(world, custom)
         built.group.add(vis.group)
       } else {

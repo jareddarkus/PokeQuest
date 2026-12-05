@@ -56,7 +56,7 @@ export function emptyWorld(): CustomWorld {
   const cw: CustomWorld = { v: 1, name: 'Mi mundo', tex: [], tile: new Uint16Array(SIZE * SIZE), kind: new Uint8Array(SIZE * SIZE), level: new Int8Array(SIZE * SIZE), objects: [], barriers: false, nextId: 1, events: [], groups: [], enc: new Uint8Array(SIZE * SIZE) }
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) {
-      const d = Math.max(Math.abs(x + 0.5 - C), Math.abs(y + 0.5 - C))
+      const d = Math.hypot(x + 0.5 - C, y + 0.5 - C)
       cw.kind[y * SIZE + x] = d > RADIUS ? T.Water : d > RADIUS - 3 ? T.Sand : T.Grass
     }
   }
@@ -155,7 +155,7 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
   const topY = (i: number) => (cw.kind[i] === T.Water ? built.waterY : heightOf(built, cw.level[i]))
 
   const byTex = new Map<number, Geo>()
-  const walls = geo()
+  const walls = geo(), banks = geo()
   const tall: number[] = []
   for (let z = 0; z < SIZE; z++) {
     for (let x = 0; x < SIZE; x++) {
@@ -180,12 +180,14 @@ export function buildCustomVisuals(cw: CustomWorld, built: BuiltWorld, opts: { o
           : dx === -1 ? [[x, lowY, z], [x, lowY, z + 1], [x, y, z + 1], [x, y, z]]
           : dz === 1 ? [[x, lowY, z + 1], [x + 1, lowY, z + 1], [x + 1, y, z + 1], [x, y, z + 1]]
           : [[x + 1, lowY, z], [x, lowY, z], [x, y, z], [x + 1, y, z]]
-        quad(walls, p, [[0, 0], [1, 0], [1, -h / 2], [0, -h / 2]].map(([u, v]) => [u, -v]))
+        for (const q of p) { q[0] -= dx * 0.002; q[2] -= dz * 0.002 } // (a hair inside its own tile: the shrinking circle cuts tile by tile, and a wall exactly on the line would be counted with the neighbour)
+        quad(!out && cw.kind[ni] === T.Water ? banks : walls, p, [[0, 0], [1, 0], [1, -h / 2], [0, -h / 2]].map(([u, v]) => [u, -v]))
       }
     }
   }
   if (opts.only !== 'objects') for (const [ti, g] of byTex) mesh(toGeometry(g), matFor(texOf(ti ? cw.tex[ti - 1] : DEFAULT_TEXTURE) ?? texOf(DEFAULT_TEXTURE), 0x59b84a))
   if (walls.idx.length && opts.only !== 'objects') mesh(toGeometry(walls), matFor(texOf(CLIFF_TEXTURE), 0x8a6a3a))
+  if (banks.idx.length && opts.only !== 'objects') mesh(toGeometry(banks), matFor(built.textureNamed('sea_jimen', true, (r, g, b) => r + g - 2 * b - Math.abs(r - 220) * 0.2), 0xe8d890))
 
   // tall grass: the game's three leaf pictures one above the other
   if (tall.length && opts.only !== 'objects') {

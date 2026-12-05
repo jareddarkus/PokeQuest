@@ -9,6 +9,7 @@ import { SWIM_SPRITES, hasOw, owBall, owEmote, owFrame } from './ow'
 import { CENTER_MODEL, GYM_MODELS } from '../rom/buildings'
 import { addNoGrass, animatedTextures } from '../rom/mapModel'
 import { buildPathLayer } from './meadow'
+import { buildShore } from './shore'
 import { valueAt } from '../rom/texanim'
 import { safeTileFor, type GameEvents, type GameHandle, type OtherPlayer } from './GameView'
 import { hash2 } from './rng'
@@ -23,7 +24,7 @@ import type { AnimatedSprite } from '../rom/anim'
 import type { Settings } from './settings'
 import { loadGrassTuft, loadGrassSway, loadShadowPicture, type GrassSway } from '../rom/grassFx'
 import {
-  DX, DY, SIZE, T, TYPE_COLOR, collapseRadius, ringAt, connectRings, collapseWarn, dist, inBounds, isWalkable, tileAt, type Dir, type NpcSpec, type World,
+  DX, DY, RADIUS, SIZE, T, TYPE_COLOR, collapseRadius, ringAt, connectRings, collapseWarn, dist, inBounds, isWalkable, tileAt, type Dir, type NpcSpec, type World,
 } from './world'
 
 interface Props {
@@ -252,50 +253,10 @@ export default function GameView3D(props: Props) {
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: seaTex ? 0xffffff : '#3a7fc0', map: seaTex ?? undefined }))
     sea.position.set(SIZE / 2, built.waterY - 0.03, SIZE / 2)
     scene.add(sea)
-    // the shore: what lies under the foam is SAND (the sea bed next to the beach), not deep water. Two layers laid along the edge of the island as rings of four strips that follow the edge
-    // while the island sinks: (1) the sand of the bed, solid for 1.2 tiles and then fading out into the sea, (2) the game's own shore picture (sea_zanami, 1 x 4 tiles: white foam at the land
-    // side, fading into the blue of the sea) on top of it.
-    const foamTex = built.textureNamed('sea_zanami', true)
-    const bedTex = built.textureNamed('sea_jimen', true, (r, gg, b) => r + gg - 2 * b - Math.abs(r - 220) * 0.2)
-    const ringStrips = (offsets: number[], uvOf: (along: number, across: number, x: number, z: number) => [number, number], alphas?: number[]) => {
-      const rows = offsets.length, n = 4 * rows * 2
-      const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = alphas ? new Float32Array(n * 4).fill(1) : null
-      const index: number[] = []
-      for (let s = 0; s < 4; s++) for (let j = 0; j < rows - 1; j++) { const a = (s * rows + j) * 2; index.push(a, a + 1, a + 3, a, a + 3, a + 2) }
-      const geo = new THREE.BufferGeometry()
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
-      if (col) { for (let s = 0; s < 4; s++) for (let j = 0; j < rows; j++) for (let k = 0; k < 2; k++) col[((s * rows + j) * 2 + k) * 4 + 3] = alphas![j]; geo.setAttribute('color', new THREE.BufferAttribute(col, 4)) }
-      geo.setIndex(index)
-      const update = (r: number, y: number, inset = 1.0): void => {
-        const e = r - inset, cc = SIZE / 2, W = offsets[rows - 1]
-        for (let s = 0; s < 4; s++) {
-          for (let j = 0; j < rows; j++) {
-            const d = e + offsets[j], o = d // (each row ends exactly where the next side's row of the same distance begins: the corners are mitred, nothing overlaps)
-            // [x, z] of the start and the end of this row of strip s (north, south: along x; west, east: along z)
-            const ends = s === 0 ? [[cc - o, cc - d], [cc + o, cc - d]] : s === 1 ? [[cc - o, cc + d], [cc + o, cc + d]] : s === 2 ? [[cc - d, cc - o], [cc - d, cc + o]] : [[cc + d, cc - o], [cc + d, cc + o]]
-            for (let k = 0; k < 2; k++) {
-              const v = (s * rows + j) * 2 + k, [x, z] = ends[k]
-              pos.set([x, y, z], v * 3)
-              uv.set(uvOf(s < 2 ? x : z, offsets[j] / W, x, z), v * 2)
-            }
-          }
-        }
-        geo.attributes.position.needsUpdate = true; geo.attributes.uv.needsUpdate = true
-      }
-      return { geo, update }
-    }
-    const bed = ringStrips([0, 1.2, 3.2], (_a, _c, x, z) => [x / 4, z / 4], [1, 1, 0])
-    const bedMesh = new THREE.Mesh(bed.geo, new THREE.MeshBasicMaterial({ map: bedTex ?? undefined, color: bedTex ? 0xffffff : 0xe6d28c, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }))
-    bedMesh.frustumCulled = false; bedMesh.renderOrder = 1
-    scene.add(bedMesh)
-    const FOAM_W = 4
-    const foamS = ringStrips([0, FOAM_W], (along, across) => [along, across]) // (the white foam - the picture's first rows - touches the beach and the blue of the sea follows outwards, as in the game)
-    const foam = new THREE.Mesh(foamS.geo, new THREE.MeshBasicMaterial({ map: foamTex ?? undefined, color: foamTex ? 0xffffff : 0xdff4ff, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide }))
-    foam.frustumCulled = false; foam.renderOrder = 2
-    scene.add(foam)
-    const setFoam = (r: number): void => { bed.update(r, built.waterY + 0.012, 1.0); foamS.update(r, built.waterY + 0.016, 0.4) }
-    setFoam(79)
+    // the shore (foam and sand bed) along every water: the island's edge, the channels between the rings and the shrinking water (game/shore.ts)
+    const shore = buildShore(built, (x, y) => dist(x, y) <= RADIUS && (!world.custom || world.tiles[y * SIZE + x] !== T.Water)) // (the real map draws its own lakes)
+    const foamTex = shore.foam
+    scene.add(shore.mesh)
 
     const heightAt = (fx: number, fz: number): number => {
       const cx = Math.min(SIZE - 1.001, Math.max(0, fx - 0.5))
@@ -1164,7 +1125,6 @@ export default function GameView3D(props: Props) {
       const u = built.uniforms
       u.uTime.value = now / 1000
       u.uCut.value = elapsed === null || collapseRadius(elapsedSec) >= 78.99 ? 999 : collapseRadius(elapsedSec) // (before the first ring starts to fall nothing sinks: the beach stays a whole plate)
-      setFoam(elapsed === null ? 79 : Math.min(79, collapseRadius(elapsedSec)))
       u.uWarn.value = elapsed !== null && collapseWarn(elapsedSec) ? 1 : 0
 
       renderer.render(scene, camera)

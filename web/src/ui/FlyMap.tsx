@@ -61,7 +61,7 @@ export default function FlyMap({ world, ring, radius, getMe, others, onPick, onC
           if (inRing && spots[y * SIZE + x] === 0 && isWalkable(world, x, y)) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect((x - C + outer) * k, (y - C + outer) * k, Math.ceil(k), Math.ceil(k)) }
         }
       }
-      if (radius < 78) { ctx.strokeStyle = '#ff3030'; ctx.lineWidth = 2; ctx.strokeRect((C - radius - C + outer) * k, (C - radius - C + outer) * k, radius * 2 * k, radius * 2 * k) }
+      if (radius < 78) { ctx.strokeStyle = '#ff3030'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(outer * k, outer * k, radius * k, 0, Math.PI * 2); ctx.stroke() }
       for (const o of others()) { if (ringAt(Math.round(o.x), Math.round(o.y)) !== ring) continue; ctx.fillStyle = colorOf ? colorOf(o.name) : '#ffd23a'; ctx.beginPath(); ctx.arc((o.x + 0.5 - C + outer) * k, (o.y + 0.5 - C + outer) * k, Math.max(3, k * 1.4), 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.stroke() }
       const me = getMe()
       if (me) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc((me.x + 0.5 - C + outer) * k, (me.y + 0.5 - C + outer) * k, Math.max(4, k * 1.6), 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke() }
