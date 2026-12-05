@@ -26,7 +26,7 @@ import type { AnimatedSprite } from '../rom/anim'
 import type { Settings } from './settings'
 import { loadGrassTuft, loadGrassSway, loadShadowPicture, type GrassSway } from '../rom/grassFx'
 import {
-  DX, DY, RADIUS, SIZE, T, TYPE_COLOR, collapseRadius, ringAt, connectRings, collapseWarn, dist, inBounds, isWalkable, tileAt, type Dir, type NpcSpec, type World,
+  DX, DY, ENTRANCE_DEPTH, ENTRANCE_SIDE, RADIUS, SIZE, T, TYPE_COLOR, collapseRadius, ringAt, connectRings, collapseWarn, dist, inBounds, isWalkable, tileAt, type Dir, type NpcSpec, type World,
 } from './world'
 
 interface Props {
@@ -910,7 +910,7 @@ export default function GameView3D(props: Props) {
                 n.dir = d
                 const homeOk = Math.abs(nx - n.spec.x) <= 7 && Math.abs(ny - n.spec.y) <= 7
                 const tileOk = n.spec.swim ? (inBounds(nx, ny) && world.lake[ny * SIZE + nx] === 1) : (walkableFor(world, nx, ny, elapsed) && levelOk(n.x, n.y, nx, ny) && tileAt(world, nx, ny) !== T.GymDoor) // swimmers: only lake water
-                if (homeOk && tileOk && !(nx === me.x && ny === me.y) && !npcAt(nx, ny) && !pickupAt(nx, ny)) {
+                if (homeOk && tileOk && (n.spec.custom || !world.gyms.some((g) => Math.abs(g.x - nx) <= ENTRANCE_SIDE && ny >= g.y && ny <= g.y + ENTRANCE_DEPTH)) && !(nx === me.x && ny === me.y) && !npcAt(nx, ny) && !pickupAt(nx, ny)) { // (walkers stay out of the entrances)
                   n.fromX = n.x; n.fromY = n.y; n.x = nx; n.y = ny; n.moving = 0.001; n.stp ^= 1
                 }
                 n.timer = b === 'run' ? 0.5 + Math.random() * 1.5 : 0.8 + Math.random() * 2.2

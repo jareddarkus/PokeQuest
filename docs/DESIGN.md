@@ -611,3 +611,7 @@ Seen in the recording but NOT done: the trainers' battle sprites (the foe traine
 - Pickups and trainers keep clear of buildings (±9 wide, 11 north); pickups never right behind a tree. Checked: all reachable.
 - `game/leaves.ts`: the game's fallen-leaf picture (effects file 96) blows past while walking, tinted per season; none at the peak.
 - `handle.teleport` snaps to the nearest walkable tile; the follower is only placed on walkable ground at the same height.
+
+## Round 54
+- In front of every gym and Center: a plain path square, 7 wide x 4 deep (`world/entrances.ts`, editor worlds; the real island already clears them). Trainers do not spawn or walk within ±8 / 9 deep of a door (`ENTRANCE_SIDE/DEPTH`), so nobody can see you there.
+- A wiped team now wakes up right in front of the Center door (no more moving away to a "hidden" spot; that is only used at the peak).

@@ -25,6 +25,7 @@ import { buildCustomVisuals, type CustomWorld } from '../world/customWorld'
 import { fetchPublishedWorld } from '../world/publish'
 import { fetchGameConfig } from '../world/gameConfig'
 import { applyCustomEvents } from '../world/applyEvents'
+import { clearEntrances } from '../world/entrances'
 import { applyRules, RULES, ringStartSecs, tournamentStart, type Rules } from '../game/rules'
 import { busyLine, leaderLine, lossLine, preBattleLine } from '../data/npcLines'
 import { BagPanel, CaughtPanel, PcPanel, TeamPanel } from './MenuPanels'
@@ -383,10 +384,10 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
     else if (world.triggers) { // (a world of the editor: its healing tiles are the centers)
       for (const [key, v] of world.triggers) { if (v.type !== 6) continue; const hx = key % SIZE, hy = Math.floor(key / SIZE); if (ringAt(hx, hy) === ring) { target = { x: hx, y: hy + 1 }; break } }
     }
-    const from = target ?? pos
-    if (from) { // never wake up where a trainer can see you
-      const spot = handleRef.current?.hiddenSpot?.(Math.round(from.x), Math.round(from.y)) ?? from
-      if (target || spot.x !== from.x || spot.y !== from.y) handleRef.current?.teleport(spot.x, spot.y)
+    if (target) handleRef.current?.teleport(target.x, target.y) // right in front of the Center (trainers keep away from the entrances)
+    else if (pos) { // no Center here (the peak): never wake up where a trainer can see you
+      const spot = handleRef.current?.hiddenSpot?.(Math.round(pos.x), Math.round(pos.y)) ?? pos
+      if (spot.x !== pos.x || spot.y !== pos.y) handleRef.current?.teleport(spot.x, spot.y)
     }
     say(target ? `You blacked out! You woke up at the Pokémon Center of ring ${ring}.` : 'You blacked out! Your Pokémon were healed.')
   }
@@ -1008,10 +1009,12 @@ export default function PlayScreen(props: Props) {
         setNoGrass([])
         built.group.clear()
         built.uniforms.uHide.value = 9999
-        const vis = buildCustomVisuals(custom, built)
+        let vis = buildCustomVisuals(custom, built)
         world = generateWorld(seed, built.ground, { barriers: custom.barriers, custom: true })
         world.seasons = !!custom.seasons
         applyCustomEvents(world, custom)
+        const clear = clearEntrances(custom, world) // (paths in front of every gym and Center: draw the ground again with them)
+        if (clear) vis = buildCustomVisuals(clear, built)
         built.group.add(vis.group)
       } else {
         prepareMeadow(built, seed) // ring 1 = a meadow (lots of tall grass, a ring road and paths, a beach)

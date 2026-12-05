@@ -82,6 +82,10 @@ export interface PickupSpec {
   y: number
 }
 
+/** trainers keep out of this much ground in front of every gym and Center: tiles to each side of the door, and tiles in front of it */
+export const ENTRANCE_SIDE = 8
+export const ENTRANCE_DEPTH = 9
+
 export interface World {
   seed: number
   tiles: Uint8Array
@@ -364,13 +368,15 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
 
   /** under or right around a gym or a Pokémon Center (their buildings are up to 15 wide and 10 deep, north of the door): nothing and nobody is put there */
   const byBuilding = (x: number, y: number) => gyms.some((g) => Math.abs(g.x - x) <= 9 && y >= g.y - 11 && y <= g.y + 2)
-  const freeTile = (ring: number): { x: number; y: number } => {
+  /** the front of a door, as far as a trainer standing outside could see into it */
+  const byDoor = (x: number, y: number) => gyms.some((g) => Math.abs(g.x - x) <= ENTRANCE_SIDE && y >= g.y && y <= g.y + ENTRANCE_DEPTH)
+  const freeTile = (ring: number, person = false): { x: number; y: number } => {
     for (let tries = 0; tries < 800; tries++) {
       const lo = ring === 4 ? 2 : RING_INNER[ring - 1] + 2
       const hi = ring === 1 ? RADIUS - 4 : RING_INNER[ring - 2] - 3
       const r = lo + rng() * (hi - lo)
       const { x, y } = ringPoint(r, rng())
-      if (inBounds(x, y) && walkable(x, y) && !byBuilding(x, y)) return { x, y }
+      if (inBounds(x, y) && walkable(x, y) && !byBuilding(x, y) && !(person && byDoor(x, y))) return { x, y }
     }
     return spawns[0] ?? { x: C, y: C }
   }
@@ -380,7 +386,7 @@ export function generateWorld(seed: number, ground: Uint8Array, opts: { barriers
   const behaviors: NpcBehavior[] = ['stand', 'look', 'walk', 'run', 'look', 'stand']
   for (let ring = 1; ring <= 4; ring++) {
     for (let i = 0; i < (ring === 4 && RULES.peakNpcsOn <= 0 ? 0 : counts[ring - 1]); i++) { // (the peak is empty unless the owner wants people there)
-      const p = freeTile(ring)
+      const p = freeTile(ring, true)
       npcs.push({
         id: `n${ring}_${i}`, ring, x: p.x, y: p.y, dir: Math.floor(rng() * 4) as Dir,
         behavior: pick(rng, behaviors), name: pick(rng, NPC_NAMES), look: Math.floor(rng() * 1e9),
