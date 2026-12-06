@@ -34,7 +34,7 @@ export default function StarterPick({ until, onPick }: Props) {
         <div className="starter-grid">
           {list.slice(0, 120).map((s) => (
             <button key={s.name} className={chosen?.name === s.name ? 'on' : ''} onClick={() => setChosen(s)}>
-              <MonIcon species={s.name} />
+              <MonIcon species={s.name} fit />
               <small>#{s.num} {s.name}</small>
             </button>
           ))}

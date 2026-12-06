@@ -52,7 +52,7 @@ export default function MonSprite({ species, back, shiny, scale = 2, className, 
 }
 
 /** A small still picture for lists. */
-export function MonIcon({ species, shiny, size = 48 }: { species: string; shiny?: boolean; size?: number }) {
+export function MonIcon({ species, shiny, size = 48, fit }: { species: string; shiny?: boolean; size?: number; fit?: boolean }) {
   const dex = dexNum(species)
   const inRom = dex > 0 && dex <= MAX_ROM_DEX
   const [url, setUrl] = useState<string | null>(null)
@@ -63,9 +63,54 @@ export function MonIcon({ species, shiny, size = 48 }: { species: string; shiny?
   }, [dex, inRom])
   // the game's own menu icon (32 x 32): all the same size. Newer Pokémon (no icon in the game file) are shown in a box of the same size.
   const box = { width: size, height: size, flex: 'none' as const }
+  if (inRom && url && fit) return <FittedIcon url={url} species={species} size={size} />
   if (inRom && url) return <img src={url} alt={species} draggable={false} style={{ ...box, imageRendering: 'pixelated' }} />
   if (!inRom) return <PixelIcon species={species} shiny={shiny} size={size} />
   return <div style={box} />
+}
+
+/** the part of a game icon that is not see-through, as [left, top, right, bottom] pixels (found once per picture) */
+const ICON_BOX = new Map<string, [number, number, number, number]>()
+function iconBox(url: string): Promise<[number, number, number, number]> {
+  const hit = ICON_BOX.get(url)
+  if (hit) return Promise.resolve(hit)
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      const w = img.naturalWidth, h = img.naturalHeight
+      const c = document.createElement('canvas'); c.width = w; c.height = h
+      const g = c.getContext('2d', { willReadFrequently: true })
+      let box: [number, number, number, number] = [0, 0, w - 1, h - 1]
+      if (g) {
+        g.drawImage(img, 0, 0)
+        const d = g.getImageData(0, 0, w, h).data
+        let x0 = w, y0 = h, x1 = -1, y1 = -1
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+        if (x1 >= 0) box = [x0, y0, x1, y1]
+      }
+      ICON_BOX.set(url, box); resolve(box)
+    }
+    img.onerror = () => resolve([0, 0, 31, 31])
+    img.src = url
+  })
+}
+
+/** a game icon with its empty edges cut off and the rest blown up to fill the square, so every Pokémon looks as big as the others */
+function FittedIcon({ url, species, size }: { url: string; species: string; size: number }) {
+  const [box, setBox] = useState<[number, number, number, number] | null>(ICON_BOX.get(url) ?? null)
+  useEffect(() => {
+    let live = true
+    void iconBox(url).then((b) => live && setBox(b))
+    return () => { live = false }
+  }, [url])
+  if (!box) return <div style={{ width: size, height: size, flex: 'none' }} />
+  const w = box[2] - box[0] + 1, h = box[3] - box[1] + 1
+  const S = Math.min(size / w, size / h)
+  return (
+    <span style={{ display: 'inline-block', width: size, height: size, flex: 'none', position: 'relative' }}>
+      <span role="img" aria-label={species} style={{ position: 'absolute', left: (size - w * S) / 2, top: (size - h * S) / 2, width: w * S, height: h * S, backgroundImage: `url(${url})`, backgroundSize: `${32 * S}px ${32 * S}px`, backgroundPosition: `${-box[0] * S}px ${-box[1] * S}px`, backgroundRepeat: 'no-repeat', imageRendering: 'pixelated' }} />
+    </span>
+  )
 }
 
 /** makes our pixel version of a 3D-only Pokémon (see pixelate.ts) and redraws when it is ready */
