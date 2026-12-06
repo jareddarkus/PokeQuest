@@ -410,6 +410,15 @@ export class BattleSession {
     return { hp: a.hp, max: a.maxhp, uid: a.name }
   }
 
+  /** heal any Pokémon of the team (a potion on a team mate in the bench or the one on the field); null when it is fainted */
+  healMember(uid: string, amount: number): { hp: number; max: number; uid: string; gained: number } | null {
+    const p = (this.battle.p1.pokemon as Array<{ name: string; hp: number; maxhp: number }>).find((x) => x.name === uid)
+    if (!p || p.hp <= 0) return null
+    const before = p.hp
+    p.hp = Math.min(p.maxhp, p.hp + amount)
+    return { hp: p.hp, max: p.maxhp, uid, gained: p.hp - before }
+  }
+
   /** bring a fainted team mate back (not possible mid-battle in the real games either, so only used after battle) */
   hpOf(uid: string): number {
     const p = (this.battle.p1.pokemon as Array<{ name: string; hp: number }>).find((x) => x.name === uid)

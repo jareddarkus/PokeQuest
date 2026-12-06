@@ -40,17 +40,18 @@ export default function LobbyScreen({ username, look, onStart, onBack }: { usern
     return () => window.clearInterval(id)
   }, [lobby.match])
 
-  const players = lobby.players
+  const everyone = lobby.players
+  const players = everyone.filter((p) => p.b === BUILD || BUILD === 'dev') // (a player with another copy of the game is shown, but cannot play until they reload)
   const ready = lobby.me?.ready ?? false
   const enough = players.length >= RULES.minPlayers
   const send = () => { if (chat.send(text)) setText('') }
   // somebody has a NEWER copy than mine: this page is the old one, so it reloads itself (at most once every 2 minutes)
   useEffect(() => {
-    if (lobby.match || !players.some((p) => p.b !== undefined && p.b > BUILD && BUILD !== 'dev')) return
+    if (lobby.match || !everyone.some((p) => p.b !== undefined && p.b > BUILD && BUILD !== 'dev')) return
     const last = Number(sessionStorage.getItem('pq.reloaded') ?? 0)
     if (Date.now() - last < 120_000) return
     sessionStorage.setItem('pq.reloaded', String(Date.now())); location.reload()
-  }, [players, lobby.match])
+  }, [everyone, lobby.match])
 
   return (
     <div className="fullscreen center menu-bg scroll">
@@ -60,14 +61,14 @@ export default function LobbyScreen({ username, look, onStart, onBack }: { usern
           {lobby.match ? `The match starts in ${left ?? '…'}…` : lobby.status === 'error' ? 'Could not connect. Go back and try again.' : lobby.status === 'connecting' ? 'Connecting…' : enough ? 'Press Ready. The match starts when everybody is ready.' : 'Waiting for at least one more trainer…'}
         </p>
         <div className="lobby-list">
-          {players.map((p) => (
+          {everyone.map((p) => (
             <div key={p.name} className={`lobby-row ${p.ready ? 'ready' : ''}`}>
               <Face look={p.look} />
               <strong>{p.name}{p.name === username ? ' (you)' : ''}</strong>
               <span className="lobby-state">{p.b !== BUILD ? (p.b === undefined || p.b < BUILD ? '⚠ old version: reload the page (Ctrl+F5)' : '⚠ newer version') : p.ready ? 'Ready' : 'Not ready'}</span>
             </div>
           ))}
-          {players.length === 0 && <span className="muted">Nobody here yet…</span>}
+          {everyone.length === 0 && <span className="muted">Nobody here yet…</span>}
         </div>
         <div className="btn-row">
           {lobby.arenaBusy && <p className="sub">A match is being played right now. You can join the next one when it is over.</p>}

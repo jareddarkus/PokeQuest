@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import { isKey, roam } from './keys'
 import { loadAlertBubble } from '../rom/grassFx'
 import { hardEdges } from '../rom/anim'
@@ -227,6 +227,47 @@ function ballMaterial(): THREE.SpriteMaterial {
   return new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })
 }
 
+/** The thumb stick of the phone: push it to walk (the direction is the side you push towards the most), let go to stop. */
+function Stick({ side, onDir }: { side: 'left' | 'right'; onDir: (d: Dir | null) => void }) {
+  const base = useRef<HTMLDivElement>(null)
+  const [knob, setKnob] = useState<{ x: number; y: number } | null>(null)
+  const last = useRef<Dir | null>(null)
+  const id = useRef<number | null>(null)
+  const move = (e: RPointerEvent) => {
+    const r = base.current?.getBoundingClientRect()
+    if (!r) return
+    const R = r.width / 2
+    let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R)
+    const len = Math.hypot(dx, dy)
+    if (len > R) { dx = (dx / len) * R; dy = (dy / len) * R }
+    setKnob({ x: dx, y: dy })
+    if (len < R * 0.22) { if (last.current !== null) { last.current = null; onDir(null) } return } // (a small push does nothing)
+    // up / down / left / right: the stronger side wins; the side you already walk keeps winning until the other is clearly stronger (no flicker on the diagonals)
+    const horiz = last.current === 1 || last.current === 2
+    const vert = last.current === 0 || last.current === 3
+    const wantH = Math.abs(dx) > Math.abs(dy) * (vert ? 1.35 : 1)
+    const useH = horiz ? !(Math.abs(dy) > Math.abs(dx) * 1.35) : wantH
+    const d: Dir = useH ? (dx > 0 ? 2 : 1) : (dy > 0 ? 0 : 3)
+    if (d !== last.current) { last.current = d; onDir(d) }
+  }
+  const end = () => { id.current = null; setKnob(null); if (last.current !== null) { last.current = null; onDir(null) } }
+  return (
+    <div
+      ref={base}
+      className={`dpad stick ${side}`}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); id.current = e.pointerId; move(e) }}
+      onPointerMove={(e) => { if (id.current === e.pointerId) move(e) }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
+      aria-label="Move"
+    >
+      <span className="stick-knob" style={{ transform: `translate(${knob?.x ?? 0}px, ${knob?.y ?? 0}px)` }} />
+    </div>
+  )
+}
+
 export default function GameView3D(props: Props) {
   const mountRef = useRef<HTMLDivElement>(null)
   const propsRef = useRef(props)
@@ -234,6 +275,7 @@ export default function GameView3D(props: Props) {
   const dpadRef = useRef<Dir | null>(null)
   const actionRef = useRef<() => void>(() => {})
   const bRef = useRef(false)
+  const menuGraceRef = useRef<() => void>(() => {})
   const tapRef = useRef<Dir | null>(null)
 
   useEffect(() => {
@@ -725,14 +767,19 @@ export default function GameView3D(props: Props) {
     const onKeyDown = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return
-      if (paused || propsRef.current.paused) return // (a menu / a battle / a speech has the keyboard: see ui/MenuNav.tsx)
       const k = e.key.toLowerCase()
       const kd = keyDir(k)
+      if (paused || propsRef.current.paused) { // (a menu / a battle / a speech has the keyboard: see ui/MenuNav.tsx) -- except that walking closes the little menu at once
+        if (kd === null || paused || !propsRef.current.events.onMoveKey?.()) return
+        menuGrace = performance.now() + 400
+      }
       if (kd !== null) { if (!held.has(k)) { held.add(k); tapRef.current = kd }; e.preventDefault(); return }
       if (isKey('b', k)) { held.add('b'); heldB.add(k); e.preventDefault(); return }
       if (isKey('a', k)) { if (!e.repeat) doAction(); e.preventDefault(); return }
       if (isKey('x', k)) { if (!e.repeat) propsRef.current.events.onMenuKey?.(); e.preventDefault(); return }
     }
+    menuGraceRef.current = () => { menuGrace = performance.now() + 400 }
+    let menuGrace = 0 // (until when the screen still counts as free after a walking key closed the little menu: the page has not redrawn yet)
     const heldB = new Set<string>() // the keys of button B that are down (it keeps the run going while any of them is)
     const onKeyUp = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase()
@@ -828,12 +875,13 @@ export default function GameView3D(props: Props) {
         p.events.onPushed?.(s.x, s.y, s.ring)
       }
 
-      roam.free = !(paused || p.paused)
+      const pz = paused || (p.paused && performance.now() > menuGrace)
+      roam.free = !pz
       if (!alert && bubble && bubble.visible) bubble.visible = false // (the "!" never stays behind)
-      if (paused || p.paused) { // nothing typed or pressed while a battle / menu is open may move the character afterwards
+      if (pz) { // nothing typed or pressed while a battle / menu is open may move the character afterwards
         held.clear(); tapRef.current = null; dpadRef.current = null; bRef.current = false; me.turn = 0
       }
-      if (!paused && !p.paused) {
+      if (!pz) {
         let spill = 0 // the part of this frame that was left over after the step ended: it counts for the next step, so walking has no tiny hitch at every tile
         if (me.t < 1) {
           const raw = me.t + dt / me.stepSec
@@ -1164,33 +1212,19 @@ export default function GameView3D(props: Props) {
 
   const setDir = (d: Dir | null) => {
     dpadRef.current = d
-    if (d !== null) tapRef.current = d
+    if (d !== null) { tapRef.current = d; if (props.events.onMoveKey?.()) menuGraceRef.current() }
   }
   const s = props.settings
   return (
     <>
       <div ref={mountRef} className="game-mount" />
-      {s.showDpad && (
-        <div className={`dpad ${s.dpadSide}`} onContextMenu={(e) => e.preventDefault()}>
-          {([['up', 3], ['left', 1], ['right', 2], ['down', 0]] as const).map(([name, d]) => (
-            <button
-              key={name}
-              className={`dpad-${name}`}
-              onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); setDir(d as Dir) }}
-              onPointerUp={() => setDir(null)}
-              onPointerCancel={() => setDir(null)}
-              onLostPointerCapture={() => setDir(null)}
-              aria-label={name}
-            >
-              {name === 'up' ? '▲' : name === 'down' ? '▼' : name === 'left' ? '◀' : '▶'}
-            </button>
-          ))}
-        </div>
-      )}
+      {s.showDpad && <Stick side={s.dpadSide} onDir={setDir} />}
       {s.showDpad && (
         <div className={`abpad ${s.dpadSide === 'left' ? 'right' : 'left'}`} onContextMenu={(e) => e.preventDefault()}>
-          <button onPointerDown={() => actionRef.current()} aria-label="A">A</button>
-          <button onPointerDown={() => { bRef.current = true }} onPointerUp={() => { bRef.current = false }} onPointerCancel={() => { bRef.current = false }} onPointerLeave={() => { bRef.current = false }} aria-label="B">B</button>
+          <button className="ab-x" onPointerDown={() => props.events.onMenuKey?.()} aria-label="X">X</button>
+          <button className="ab-y" onPointerDown={() => props.events.onBagKey?.()} aria-label="Y">Y</button>
+          <button className="ab-a" onPointerDown={() => actionRef.current()} aria-label="A">A</button>
+          <button className="ab-b" onPointerDown={() => { bRef.current = true }} onPointerUp={() => { bRef.current = false }} onPointerCancel={() => { bRef.current = false }} onPointerLeave={() => { bRef.current = false }} aria-label="B">B</button>
         </div>
       )}
     </>

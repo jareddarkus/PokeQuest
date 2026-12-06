@@ -71,14 +71,14 @@ export function useLobby(username: string, look: Look) {
 
   // the host (first to join) starts the match when everyone is ready
   useEffect(() => {
-    if (arenaBusy || matchRef.current || announced.current || players.length < RULES.minPlayers) return
-    if (players[0].name !== username || !players.every((p) => p.ready)) return
-    if (!players.every((p) => p.b === BUILD)) return // (somebody has another copy of the game: the match waits until they reload)
+    const here = players.filter((p) => p.b === BUILD) // (a player with another copy of the game cannot play: they are left out until they reload)
+    if (arenaBusy || matchRef.current || announced.current || here.length < RULES.minPlayers) return
+    if (here[0].name !== username || !here.every((p) => p.ready)) return
     announced.current = true
     void (async () => {
       const rules = (await fetchGameConfig()) ?? undefined // (read now, so everybody in this match plays with exactly the same rules)
       const secs = Math.max(1, Number(rules?.lobbySeconds ?? DEFAULT_RULES.lobbySeconds))
-      const info: MatchInfo = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, seed: Math.floor(Math.random() * 1e9), players: players.map((p) => p.name), startsAt: Date.now() + secs * 1000, rules, net: players.every((p) => (p.v ?? 1) >= NET_VERSION) ? 'cf' : 'sb' }
+      const info: MatchInfo = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, seed: Math.floor(Math.random() * 1e9), players: here.map((p) => p.name), startsAt: Date.now() + secs * 1000, rules, net: here.every((p) => (p.v ?? 1) >= NET_VERSION) ? 'cf' : 'sb' }
       void chan.current?.send({ type: 'broadcast', event: 'start', payload: info })
     })()
   }, [players, username, arenaBusy])

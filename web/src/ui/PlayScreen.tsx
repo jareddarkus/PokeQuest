@@ -1,6 +1,6 @@
 import NetPanel from './NetPanel'
 import { isWorldAdmin } from '../world/publish'
-import { useKeyAction } from '../game/keys'
+import { roam, useKeyAction } from '../game/keys'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { type GameEvents, type GameHandle } from '../game/GameView'
 import GameView3D from '../game/GameView3D'
@@ -68,6 +68,29 @@ interface Props {
 interface ActiveBattle { id?: number; kind: BattleKind; foe: Mon[]; name?: string; onWin?: () => void; npcId?: string; pvp?: PvpLink; friendly?: { opp: string; team: Mon[] }; foeSeed?: string; foeClass?: number; spectate?: { who: string; girl: boolean; mine: Mon[]; listen: (cb: (evs: BattleEvent[]) => void) => () => void } }
 let battleCounter = 0
 
+/** the big countdown of the last 5 seconds before a match begins (5 4 3 2 1 GO!), in the middle of the screen */
+function StartCountdown({ t0 }: { t0: number }) {
+  const [now, setNow] = useState(Date.now())
+  const shown = useRef(-1)
+  useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 100); return () => window.clearInterval(id) }, [])
+  const ms = t0 - now
+  const n = ms > 0 && ms <= 5000 ? Math.ceil(ms / 1000) : ms <= 0 && ms > -1100 ? 0 : -1
+  useEffect(() => {
+    if (n === shown.current) return
+    shown.current = n
+    if (n > 0) void music.playSfx('se:select')
+    else if (n === 0) void music.playSfx('se:getting')
+  }, [n])
+  if (n < 0) return null
+  const color = n === 0 ? '#5dff7a' : n === 1 ? '#ff5148' : n <= 3 ? '#ffd23f' : '#ffffff'
+  return (
+    <div className="start-count" aria-live="assertive">
+      <span key={`r${n}`} className="start-ring" style={{ borderColor: color }} />
+      <b key={n} style={{ color }}>{n === 0 ? 'GO!' : n}</b>
+    </div>
+  )
+}
+
 function PlayInner({ royale, username, look, settings, onSettings, onExit, onCustomize, world, built }: Props & { world: World; built: BuiltWorld }) {
   // in a match everybody starts at a different place of the outer ring, as far apart as possible
   const myIndex = royale && username ? Math.max(0, royale.players.indexOf(username)) : 0
@@ -86,6 +109,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
   const collapseRef = useRef(false)
   collapseRef.current = collapseOn
   const [menuOpen, setMenuOpen] = useState(false)
+  const menuOnly = useRef(false) // true while the little menu is the only thing that stops the character
   const [isOwner, setIsOwner] = useState(false) // the owner's account sees the connection panel (ping, Cloudflare usage)
   const devNet = import.meta.env.DEV && new URLSearchParams(location.search).has('net') // (developer test of the panel: ?net)
   useEffect(() => { if (royale && username) void isWorldAdmin().then(setIsOwner) }, [])
@@ -679,6 +703,8 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
   const events: GameEvents = useMemo(
     () => ({
       onMenuKey: () => setMenuOpen((o) => !o),
+      onMoveKey: () => { if (!menuOnly.current) return false; setMenuOpen(false); return true }, // (walking closes the little menu at once)
+      onBagKey: () => { if (menuOnly.current || roam.free) { setMenuOpen(false); setPanel('bag') } },
       onMoveStart: () => setMenuOpen(false), // walking closes the menu again
       onStep: (sx, sy, tile) => {
         if (tile === T.Tall) void music.playSfx('fld:12') // walking in tall grass
@@ -793,6 +819,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
     setTrainer({ ...trainerRef.current, team: [mon] })
   }
 
+  menuOnly.current = menuOpen && panel === null && battle === null && !waiting && speech === null && !eliminated && !flyOpen && pmenu === null && cardOf === null && trade === null && tradeAsk === null && caughtMon === null && champion === null && friendlyAsk === null
   if (trainer.team.length === 0 && trainer.pc.length === 0 && !battle) {
     return <StarterPick until={royale ? royale.startsAt + RULES.pickSeconds * 1000 - 1000 : undefined} onPick={pickStarter} />
   }
@@ -820,7 +847,7 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
       />
 
       {/* the clock: the countdown of the ring that falls next (top, in the middle, at the height of the Menu button) and under it that ring */}
-      <div className={`hud-clock ${collapseOn && !waiting && clock.falling && clock.ring < 4 ? 'falling' : ''}`}>
+      <div className={`hud-clock ${collapseOn && !waiting && clock.falling && clock.ring < 4 ? 'falling' : ''} ${battle ? 'over' : ''}`}>
         {collapseOn && !waiting && !(clock.ring >= 4 && tourRound > 0) && (clock.ring < 4 || clock.seconds > 0) && <strong>{fmtClock(clock.seconds)}</strong>}
         <span>{clock.ring >= 4 ? (tourRound > 0 ? (langRef.current === 'es' ? `Torneo · ronda ${tourRound}` : `Tournament · round ${tourRound}`) : (langRef.current === 'es' ? 'Cima' : 'Peak')) : (langRef.current === 'es' ? `Anillo ${clock.ring}` : `Ring ${clock.ring}`)}</span>
       </div>
@@ -844,7 +871,8 @@ function PlayInner({ royale, username, look, settings, onSettings, onExit, onCus
       {((royale && isOwner && username) || devNet) && <NetPanel me={username ?? 'DevUser'} />}
       <PartyBar hidden={menuOpen} team={trainer.team} onOpen={(slot) => { setTeamSel(slot ?? null); setPanel('team') }} onReorder={(a, b) => { const team = [...trainerRef.current.team]; if (a === b || !team[a] || !team[b]) return; [team[a], team[b]] = [team[b], team[a]]; setTrainer({ ...trainerRef.current, team }) }} />
 
-      {waiting && <div className="match-wait panel" style={hudFrame ?? undefined}><strong>Get ready!</strong><span>The match begins in {Math.max(0, Math.ceil((t0 - now) / 1000))} seconds. Everybody is picking a starter…</span></div>}
+      {royale && <StartCountdown t0={t0} />}
+      {waiting && t0 - now > 5200 && <div className="match-wait panel" style={hudFrame ?? undefined}><strong>Get ready!</strong><span>The match begins in {Math.max(0, Math.ceil((t0 - now) / 1000))} seconds. Everybody is picking a starter…</span></div>}
 
       {speech && (
         <div

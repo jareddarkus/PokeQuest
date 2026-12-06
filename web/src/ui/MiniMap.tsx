@@ -10,8 +10,8 @@ const DOT_COLORS = ['#ff4a4a', '#ffd23a', '#4ad0ff', '#c070ff', '#ff8a3a', '#5af
 const dotColor = (name: string) => { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return DOT_COLORS[h % DOT_COLORS.length] }
 
 export function useIsMobile(): boolean {
-  const [m, setM] = useState(() => window.matchMedia('(max-width: 700px)').matches)
-  useEffect(() => { const q = window.matchMedia('(max-width: 700px)'); const f = () => setM(q.matches); q.addEventListener('change', f); return () => q.removeEventListener('change', f) }, [])
+  const [m, setM] = useState(() => window.matchMedia('(max-width: 700px), (pointer: coarse)').matches)
+  useEffect(() => { const q = window.matchMedia('(max-width: 700px), (pointer: coarse)'); const f = () => setM(q.matches); q.addEventListener('change', f); return () => q.removeEventListener('change', f) }, [])
   return m
 }
 

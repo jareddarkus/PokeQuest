@@ -58,6 +58,11 @@ html[data-theme="modern"] .btn-row > button { flex: 1; }
 html[data-theme="modern"] .swatch { clip-path: none; border-radius: 50%; padding: 0; box-shadow: none; border: 2px solid #dfe4ee; }
 html[data-theme="modern"] .swatch.on { border-color: #1c2333; }
 html[data-theme="modern"] .dpad button, html[data-theme="modern"] .abpad button { clip-path: none; border-radius: 14px; background: rgba(243, 245, 250, .92); box-shadow: 0 4px 12px rgba(0, 0, 0, .3); color: #1c2333; }
+html[data-theme="modern"] .abpad button { border-radius: 50%; font-family: 'Unbounded', sans-serif; font-weight: 900; }
+html[data-theme="modern"] .abpad .ab-a { background: #e8453c; color: #fff; }
+html[data-theme="modern"] .abpad .ab-b { background: #f4c542; }
+html[data-theme="modern"] .abpad .ab-x { background: #3b8be8; color: #fff; }
+html[data-theme="modern"] .abpad .ab-y { background: #3fbf6e; color: #fff; }
 html[data-theme="modern"] .sx button, html[data-theme="modern"] .sx-tab, html[data-theme="modern"] .sx-mv, html[data-theme="modern"] .sx-pick button { clip-path: none; }
 html[data-theme="modern"] .sx button.sx-btn.ghost { box-shadow: 0 2px 6px rgba(40, 55, 90, .2); }
 

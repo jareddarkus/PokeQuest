@@ -74,6 +74,19 @@ function Login({ onGuest }: { onGuest: () => void }) {
   )
 }
 
+/** shown in the middle of the screen when this page is an old copy of the game: nothing else can be used until it is reloaded */
+function UpdateNotice() {
+  return (
+    <div className="modal-backdrop" style={{ zIndex: 200 }}>
+      <div className="modal" role="alertdialog" aria-modal="true" style={{ textAlign: 'center' }}>
+        <h2>New version available</h2>
+        <p>This page is an old copy of the game, so you cannot play with it. Reload the page to update.</p>
+        <button className="primary" autoFocus onClick={() => location.reload()}>Reload now</button>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const devJump = import.meta.env.DEV && new URLSearchParams(location.search).has('play') // developer shortcut: ?play
@@ -86,7 +99,7 @@ export default function App() {
   const [testWorld, setTestWorld] = useState<CustomWorld | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [match, setMatch] = useState<MatchInfo | null>(null)
-  useAutoUpdate(screen === 'menu' && !showSettings && !editing) // (an old page left open reloads itself in the menu, so everybody plays the same build)
+  const outdated = useAutoUpdate((screen === 'menu' || screen === 'lobby') && !editing) // (an old page left open cannot play: a message asks for a reload, so everybody plays the same build)
   const [rom, setRom] = useState<'checking' | 'missing' | 'ready'>('checking')
   useEffect(() => {
     void getRomMeta().then((m) => setRom(m ? 'ready' : 'missing'))
@@ -148,7 +161,7 @@ export default function App() {
   }
 
   if (screen === 'lobby' && username) {
-    return <LobbyScreen username={username} look={look} onStart={(m) => { setMatch(m); setScreen('match') }} onBack={() => setScreen('menu')} />
+    return <><LobbyScreen username={username} look={look} onStart={(m) => { setMatch(m); setScreen('match') }} onBack={() => setScreen('menu')} />{outdated && <UpdateNotice />}</>
   }
   if (screen === 'match' && match) {
     return <PlayScreen key={match.id} royale={match} username={username} look={look} settings={settings} onSettings={setSettings} onExit={() => { setMatch(null); setScreen('menu') }} onCustomize={() => setScreen('customize')} />
@@ -179,6 +192,7 @@ export default function App() {
         onEditor={() => setEditing(true)}
       />
       {showSettings && <SettingsPanel settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
+      {outdated && <UpdateNotice />}
     </>
   )
 }

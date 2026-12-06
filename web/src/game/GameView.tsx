@@ -20,6 +20,10 @@ export interface OtherPlayer {
 export interface GameEvents {
   /** the X button (up arrow) was pressed: open or close the menu */
   onMenuKey?: () => void
+  /** the player pressed a walking key / pushed the stick while the little menu is open: it closes (returns true when it did, and the press then counts as the first step) */
+  onMoveKey?: () => boolean
+  /** the Y button: open the Bag */
+  onBagKey?: () => void
   /** the player finished walking onto a tile */
   onStep?: (x: number, y: number, tile: number) => void
   onPickup?: (id: string) => void

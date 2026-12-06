@@ -363,7 +363,8 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
   /** the A button (or a tap on the message): finish typing, skip the wait and any gauge that is moving, go to the next thing */
   const advance = () => { animSkip.current = true; setSkip((k) => k + 1); wake.current?.() }
   useKeyAction('a', advance)
-  const [mode, setMode] = useState<'wait' | 'menu' | 'fight' | 'switch' | 'bag' | 'done'>('wait')
+  const [mode, setMode] = useState<'wait' | 'menu' | 'fight' | 'switch' | 'bag' | 'target' | 'done'>('wait')
+  const [itemFor, setItemFor] = useState<string | null>(null) // the potion that waits for you to choose who gets it
   const S = dsScale()
   const KdBase = useDsK()
   const [req, setReq] = useState<Request | null>(null)
@@ -909,11 +910,11 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
     await wait(2600)
     setLvWin(null)
   }
-  const awardExp = async () => {
+  const awardExp = async (caught?: { foe: Mon; by: string[] }) => {
     const s0 = sessionRef.current
-    const d = s0?.defeated[faintCount.current++]
+    const d = caught ?? s0?.defeated[faintCount.current++]
     if (!s0 || !d) return
-    if (kind === 'wild') { music.stop(); void music.playSfx('win') } // (the victory music starts as the wild Pokémon faints)
+    if (kind === 'wild' && !caught) { music.stop(); void music.playSfx('win') } // (the victory music starts as the wild Pokémon faints)
     const hasShare = (bagRef.current['Exp Share'] ?? 0) > 0
     for (const m0 of teamRef.current) {
       const took = d.by.includes(m0.uid)
@@ -930,24 +931,30 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
       if (active) setExpFrac(from)
       mon = { ...mon, exp: mon.exp + amount }
       let grown = prev?.grown ?? 0
-      // level by level: the gauge fills, the jingle, the new level, the stat window, the new moves
-      while (mon.level < 100 && mon.exp >= lo(mon.level + 1)) {
+      // however many levels the experience is worth: the gauge fills ONCE, then every level is given at the same time, ONE message (with how many levels), ONE stat window, and then the new moves one after the other
+      let newLevel = mon.level
+      while (newLevel < 100 && mon.exp >= lo(newLevel + 1)) newLevel++
+      if (newLevel > mon.level) {
         if (active) await animBar(from, 1)
+        const oldLevel = mon.level
         const before = statsOf(mon), oldMax = maxHp(mon)
-        mon = { ...mon, level: mon.level + 1 }
+        mon = { ...mon, level: newLevel }
         const after = statsOf(mon)
         const add = Math.max(0, maxHp(mon) - oldMax)
         grown += add
         leveled.current.add(mon.uid)
         void music.playSfx('se:lvup')
         if (active) { setMe((x) => (x && x.uid === mon.uid ? { ...x, level: mon.level, maxHp: maxHp(mon), hp: x.hp > 0 ? Math.min(maxHp(mon), x.hp + add) : x.hp } : x)); setExpFrac(0) }
-        await say(`${mon.species} grew to Lv. ${mon.level}!`, 500)
+        const n = newLevel - oldLevel
+        await say(n > 1 ? `${mon.species} grew ${n} levels, up to Lv. ${newLevel}!` : `${mon.species} grew to Lv. ${newLevel}!`, 500)
         await showStats(mon.species, before, after)
-        const learned = (await levelUpMoves(mon.species)).filter((e) => e.level === mon.level).map((e) => e.move)
-        for (const mv of learned) {
-          if (mon.moves.includes(mv)) continue
-          if (mon.moves.length < 4) { mon = { ...mon, moves: [...mon.moves, mv] }; await say(`${mon.species} learned ${mv}!`, 700) }
-          else { const forget = await askForget(mon, mv); if (forget !== null) mon = { ...mon, moves: mon.moves.map((x, k) => (k === forget ? mv : x)) } }
+        for (let lv = oldLevel + 1; lv <= newLevel; lv++) { // (the moves of every level it passed, in order)
+          const learned = (await levelUpMoves(mon.species)).filter((e) => e.level === lv).map((e) => e.move)
+          for (const mv of learned) {
+            if (mon.moves.includes(mv)) continue
+            if (mon.moves.length < 4) { mon = { ...mon, moves: [...mon.moves, mv] }; await say(`${mon.species} learned ${mv}!`, 700) }
+            else { const forget = await askForget(mon, mv); if (forget !== null) mon = { ...mon, moves: mon.moves.map((x, k) => (k === forget ? mv : x)) } }
+          }
         }
         from = 0
       }
@@ -958,6 +965,34 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
   }
 
   // ---------------------------------------------------------------- after the battle
+  /** puts the experience of the battle (levels, moves, evolutions) into the team; only a win or a catch evolves */
+  const applyGains = async (team: Mon[], mayEvolve: boolean): Promise<Mon[]> => {
+    let working = team.map((m) => ({ ...m }))
+
+    {
+      // (the experience was already given after every foe; what is left: the gains go into the team, then Pokémon that grew a level may evolve)
+      // the gains are kept however the battle ends (a lost battle must not take back levels that were already shown); only a win evolves
+      for (let i = 0; i < working.length; i++) {
+        const g = gains.current.get(working[i].uid)
+        if (!g) continue
+        const was = working[i] // (with the power points and the status it ends the battle with; a move learned just now starts full)
+        const pp = was.pp ? g.mon.moves.map((mv) => { const j = was.moves.indexOf(mv); return j >= 0 && was.pp![j] !== undefined ? was.pp![j] : Dex.moves.get(mv).pp }) : undefined
+        let upd: Mon = { ...g.mon, pp, status: was.status, hp: Math.min(maxHp(g.mon), Math.max(0, was.hp) + (was.hp > 0 ? g.grown : 0)) }
+        if (mayEvolve && leveled.current.has(upd.uid)) {
+          const to = levelEvolution(upd)
+          if (to) {
+            await say(`What? ${upd.species} is evolving!`, 900)
+            const from = upd.species
+            upd = evolve(upd, to)
+            await say(`${from} evolved into ${to}!`, 1000)
+          }
+        }
+        working[i] = upd
+      }
+    }
+    return working
+  }
+
   const finish = async (winner: 'p1' | 'p2' | null) => {
     const s = sessionRef.current!
     if (spectate) {
@@ -970,30 +1005,8 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
     setMode('done')
     let t: Trainer = { ...trainer, bag: bagRef.current }
     const team = t.team.map((m) => playerTeam.find((p) => p.uid === m.uid) ?? m)
-    let working = team.map((m) => ({ ...m }))
-
     if (winner === 'p1' && kind !== 'wild') { music.stop(); void music.playSfx('win') }
-    {
-      // (the experience was already given after every foe; what is left: the gains go into the team, then Pokémon that grew a level may evolve)
-      // the gains are kept however the battle ends (a lost battle must not take back levels that were already shown); only a win evolves
-      for (let i = 0; i < working.length; i++) {
-        const g = gains.current.get(working[i].uid)
-        if (!g) continue
-        const was = working[i] // (with the power points and the status it ends the battle with; a move learned just now starts full)
-        const pp = was.pp ? g.mon.moves.map((mv) => { const j = was.moves.indexOf(mv); return j >= 0 && was.pp![j] !== undefined ? was.pp![j] : Dex.moves.get(mv).pp }) : undefined
-        let upd: Mon = { ...g.mon, pp, status: was.status, hp: Math.min(maxHp(g.mon), Math.max(0, was.hp) + (was.hp > 0 ? g.grown : 0)) }
-        if (winner === 'p1' && leveled.current.has(upd.uid)) {
-          const to = levelEvolution(upd)
-          if (to) {
-            await say(`What? ${upd.species} is evolving!`, 900)
-            const from = upd.species
-            upd = evolve(upd, to)
-            await say(`${from} evolved into ${to}!`, 1000)
-          }
-        }
-        working[i] = upd
-      }
-    }
+    let working = await applyGains(team, winner === 'p1')
     t = { ...t, team: working }
     const outcome: BattleOutcome = caughtRef.current ? 'caught' : ranRef.current ? 'ran' : winner === 'p1' ? 'win' : 'lose'
     if (caughtRef.current) {
@@ -1158,8 +1171,10 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
         endedRef.current = true
         s().syncBack()
         await say(`Gotcha! ${foeMon.species} was caught!`, 900)
-        const t: Trainer = { ...trainer, bag: bagRef.current, team: trainer.team.map((m) => teamRef.current.find((p) => p.uid === m.uid) ?? m) }
-        // no experience for a catch in this version; the Pokémon joins your team
+        const t: Trainer = { ...trainer, bag: bagRef.current, team: trainer.team }
+        // a catch gives the experience of a defeat (from Gen 6 on: the same formula, to the Pokémon that took part; not by damage), then the Pokémon joins your team
+        await awardExp({ foe: foeMon, by: s().participantsList })
+        t.team = await applyGains(t.team.map((m) => playerTeam.find((p) => p.uid === m.uid) ?? m), true)
         const c = caughtRef.current
         const legends = t.team.filter((m) => legendaryNames.has(m.species)).length
         const toPc = t.team.length >= 6 || (legendaryNames.has(c.species) && legends >= RULES.maxLegendary)
@@ -1172,17 +1187,35 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
     })()
   }
 
-  const usePotion = (id: string) => {
+  /** a potion on the Pokémon you chose: the message first, then the healing (sound, effect and gauge), then the foe has its turn */
+  const usePotion = (id: string, uid: string) => {
     const def = ITEMS[id]
-    const healed = s().healActive(def.heal ?? 0)
-    if (!healed) return
+    const live = s()
+    const target = playerTeam.find((m) => m.uid === uid)
+    const healed = live.healMember(uid, def.heal ?? 0)
+    if (!healed || !target) { void say("It won't have any effect.", 600).then(() => setMode('bag')); return }
+    if (healed.gained <= 0) { void say("It won't have any effect.", 600).then(() => setMode('bag')); return }
+    itemsUsed.current++
     setBag(useItemFromBag(bagRef.current, id))
-    setMe((m) => (m ? { ...m, hp: healed.hp } : m))
-    // keep our own record in step
-    const rec = teamRef.current.find((p) => p.uid === healed.uid)
+    setMode('wait'); setReq(null); setItemFor(null)
+    const rec = teamRef.current.find((p) => p.uid === uid)
     if (rec) rec.hp = healed.hp
-    setMode('wait'); setReq(null)
-    void say(`You used a ${def.name}!`, 500).then(() => s().passTurn())
+    target.hp = healed.hp
+    const onField = meUid.current === uid
+    void (async () => {
+      await say(`You gave ${target.species} a ${def.name}!`, 500)
+      if (onField) {
+        setMe((m) => (m && m.uid === uid ? { ...m, hp: healed.hp } : m))
+        const before = hpOf.current[uid] ?? healed.hp
+        hpOf.current[uid] = healed.hp // (so the foe's attack that follows is not mistaken for the healing)
+        if (!(await runScript('effect', 45, 'me', 'me'))) void music.heal(); else await runScript('effect', 50, 'me', 'me')
+        await sleep(Math.max(500, (Math.abs(healed.hp - before) * 1000) / 60 + 300))
+      } else {
+        void music.heal()
+        await say(`${target.species} recovered ${healed.gained} HP!`, 700)
+      }
+      live.passTurn()
+    })()
   }
 
   return (
@@ -1283,6 +1316,18 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
           />
         )}
 
+        {mode === 'target' && req && itemFor && (
+          <PartyScreen
+            K={S}
+            team={req.bench.map((b) => ({ ...(teamRef.current.find((m) => m.uid === b.uid) as Mon), hp: b.hp }))}
+            active={req.bench.findIndex((b) => b.active)}
+            hint="Use it on which Pokémon?"
+            closeLabel="Cancel"
+            onClose={() => { setItemFor(null); setMode('bag') }}
+            onPick={(i) => usePotion(itemFor, req.bench[i].uid)}
+          />
+        )}
+
         {mode === 'bag' && req && (
           <BagScreen
             K={S}
@@ -1293,8 +1338,8 @@ export default function BattleScreen({ trainer, foeTeam, kind, foeName, foeSeed,
             title={`Bag (${Math.max(0, RULES.itemsPerBattle - itemsUsed.current)}/${RULES.itemsPerBattle})`}
             onUse={(id) => {
               if (itemsUsed.current >= RULES.itemsPerBattle) { void say(`You can only use ${RULES.itemsPerBattle} items per battle.`, 600).then(() => setText('Choose an item.')); return }
-              itemsUsed.current++
-              setMode('wait'); if (ITEMS[id].kind === 'ball') throwBall(id); else usePotion(id)
+              if (ITEMS[id].kind === 'ball') { itemsUsed.current++; setMode('wait'); throwBall(id) }
+              else { setItemFor(id); setMode('target'); setText(`Use it on which Pokémon?`) } // (a potion: you choose who gets it)
             }}
             onClose={() => setMode('menu')}
             describe={(d) => (d.kind === 'ball' && foeCopies[0] && s().foeActive ? `Catch rate ${Math.round(catchChance({ ...foeCopies[0], hp: s().foeActive!.hp }, d.ballBonus ?? 1, legendaryNames.has(foeCopies[0].species)) * 100)}%` : null)}
